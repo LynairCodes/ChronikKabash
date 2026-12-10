@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lehen Kabash</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="seal" aria-hidden="true">K</div>
+      <div>
+        <h1 id="title">Lehen Kabash</h1>
+        <div id="date" class="date"></div>
+      </div>
+    </div>
+    <div class="session" id="session"></div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="overview" class="active">Übersicht</button>
+    <button data-tab="buildings">Gebäude</button>
+    <button data-tab="services">Dienstleistungen</button>
+    <button data-tab="reports">Quartalsberichte</button>
+    <button data-tab="admin">Verwaltung</button>
+  </nav>
+
+  <main id="main"><p class="loading">Die Schreibstube wird geöffnet …</p></main>
+
+  <dialog id="modal"></dialog>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
