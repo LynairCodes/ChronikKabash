@@ -1,21 +1,33 @@
 /* =====================================================================
-   Lehen Kabash – Aufbauspiel-Verwaltung (DSA)
+   Chroniken von Kabash – Aufbauspiel-Verwaltung (DSA)
    Reines JavaScript, keine Build-Schritte. Läuft auf GitHub Pages.
    ===================================================================== */
 (() => {
 'use strict';
 
 const CFG = window.KABASH_CONFIG || {};
-const MONTHS = ['Praios – Efferd', 'Travia – Hesinde', 'Firun – Phex', 'Peraine – Rahja'];
-const TABLES = ['game', 'resources', 'worker_categories', 'building_types', 'buildings', 'services', 'orders', 'journal', 'reports'];
-const PK = { game: 'id', resources: 'key', worker_categories: 'key', building_types: 'key' };
+const DEFAULT_TITLE = 'Chroniken von Kabash';
+const MONTHS = ['Praios, Rondra, Efferd', 'Travia, Boron, Hesinde', 'Firun, Tsa, Phex', 'Peraine, Ingerimm, Rahja'];
+const CATEGORIES = ['Produktion', 'Lager', 'Wohnen', 'Verwaltung', 'Prestige', 'Infrastruktur', 'Wehr', 'Glaube'];
+const TABLES = ['game', 'resources', 'worker_categories', 'buildings', 'services', 'orders', 'journal', 'reports'];
+const PK = { game: 'id', resources: 'key', worker_categories: 'key' };
 const pkOf = t => PK[t] || 'id';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2));
 
 /* ---------------------------------------------------------------------
-   Startdaten (Platzhalter – alles in „Verwaltung“ anpassbar)
+   Startdaten (Platzhalter – alles anpassbar)
+   Eine Ausbaustufe:
+     cost        Baukosten (werden bei Baubeginn bezahlt)
+     work        benötigte Arbeiter je Bereich. 10 Handwerker = 10 Arbeiter
+                 für ein Quartal; mit 8 Arbeitern bleiben 2 für das nächste
+                 Quartal offen.
+     workers     Arbeitskräfte im laufenden Betrieb
+     upkeep      Verbrauch pro Quartal
+     production  Ertrag pro Quartal
    --------------------------------------------------------------------- */
-const L = (name, o = {}) => ({ name, cost: {}, build_workers: {}, quarters: 1, workers: {}, upkeep: {}, production: {}, description: '', ...o });
+const L = (name, o = {}) => ({ name, cost: {}, work: {}, workers: {}, upkeep: {}, production: {}, ...o });
+const B = (name, category, level, levels, o = {}) => ({ id: uid(), name, category, level, levels, status: 'normal', target_level: null,
+  work_left: {}, assigned: {}, paused: false, notes: '', sort: 0, ...o });
 
 function seedData() {
   const resources = [
@@ -34,58 +46,65 @@ function seedData() {
     { key: 'verwaltung', name: 'Verwaltung und Sicherheit', total: 4, wage: 0, sort: 6 },
     { key: 'hilfs', name: 'Allgemeine Hilfsarbeiter', total: 20, wage: 0, sort: 7 },
   ];
-  const building_types = [
-    { key: 'herrenhaus', name: 'Herrenhaus', sort: 1, description: 'Sitz der Lehnsherrin. Verwaltung bringt Abgaben ein.', levels: [
-      L('Ruine'),
-      L('Notdürftig instand gesetzt', { cost: { dukaten: 120, holzstaemme: 10, bretter: 20, bruchstein: 30 }, build_workers: { handwerk: 4, hilfs: 6 }, quarters: 2, workers: { verwaltung: 2 }, production: { dukaten: 40 } }),
-      L('Herrenhaus', { cost: { dukaten: 300, bretter: 40, bruchstein: 60, ziegel: 400 }, build_workers: { handwerk: 6, hilfs: 8 }, quarters: 3, workers: { verwaltung: 3, versorgung: 2 }, production: { dukaten: 80 } }),
-    ] },
-    { key: 'gehoeft', name: 'Gehöft', sort: 2, description: 'Bauernhof; Ernteüberschüsse werden verkauft.', levels: [
-      L('Verlassen'),
-      L('Kleines Gehöft', { cost: { dukaten: 40, holzstaemme: 10, bretter: 10 }, build_workers: { handwerk: 2, hilfs: 3 }, quarters: 1, workers: { landwirtschaft: 10 }, production: { dukaten: 25 } }),
-      L('Gutshof', { cost: { dukaten: 120, bretter: 25, bruchstein: 20 }, build_workers: { handwerk: 3, hilfs: 5 }, quarters: 2, workers: { landwirtschaft: 18, transport: 1 }, production: { dukaten: 55 } }),
-    ] },
-    { key: 'holzfaeller', name: 'Holzfällerlager', sort: 3, description: 'Schlägt Holzstämme im Forst.', levels: [
-      L('Unbebaut'),
-      L('Holzfällerlager', { cost: { dukaten: 30, bretter: 5 }, build_workers: { handwerk: 1, hilfs: 3 }, quarters: 1, workers: { wald: 4 }, production: { holzstaemme: 20 } }),
-      L('Holzfällerei', { cost: { dukaten: 70, bretter: 15, bruchstein: 10 }, build_workers: { handwerk: 2, hilfs: 4 }, quarters: 2, workers: { wald: 6, transport: 1 }, production: { holzstaemme: 45 } }),
-    ] },
-    { key: 'steinbruch', name: 'Steinbruch', sort: 4, description: 'Bricht Stein für Fundamente und Mauern.', levels: [
-      L('Verfallen'),
-      L('Steinbruch', { cost: { dukaten: 50, holzstaemme: 5, bretter: 5 }, build_workers: { handwerk: 1, hilfs: 4 }, quarters: 1, workers: { hilfs: 6, handwerk: 1 }, production: { bruchstein: 25 } }),
-      L('Großer Steinbruch', { cost: { dukaten: 110, holzstaemme: 10, bretter: 10 }, build_workers: { handwerk: 2, hilfs: 6 }, quarters: 2, workers: { hilfs: 10, handwerk: 2, transport: 1 }, production: { bruchstein: 55 } }),
-    ] },
-    { key: 'saegemuehle', name: 'Sägemühle', sort: 5, description: 'Eigene Sägemühle: macht aus Stämmen Bretter.', levels: [
-      L('Unbebaut'),
-      L('Sägemühle', { cost: { dukaten: 90, holzstaemme: 15, bruchstein: 15 }, build_workers: { handwerk: 3, hilfs: 3 }, quarters: 2, workers: { handwerk: 2, hilfs: 1 }, upkeep: { holzstaemme: 10 }, production: { bretter: 30 } }),
-    ] },
-    { key: 'ziegelei', name: 'Ziegelei', sort: 6, description: 'Brennt Ziegel; verbraucht Holz als Brennstoff.', levels: [
-      L('Unbebaut'),
-      L('Ziegelei', { cost: { dukaten: 80, bretter: 10, bruchstein: 20 }, build_workers: { handwerk: 3, hilfs: 3 }, quarters: 2, workers: { handwerk: 2, hilfs: 3 }, upkeep: { holzstaemme: 6 }, production: { ziegel: 250 } }),
-    ] },
-  ];
   const buildings = [
-    { id: uid(), type_key: 'herrenhaus', name: 'Herrenhaus Kabash', level: 0, status: 'normal', target_level: null, progress: 0, paused: false, notes: '', sort: 1 },
-    { id: uid(), type_key: 'gehoeft', name: 'Gehöft am Bach', level: 1, status: 'normal', target_level: null, progress: 0, paused: false, notes: '', sort: 2 },
-    { id: uid(), type_key: 'steinbruch', name: 'Alter Steinbruch', level: 0, status: 'normal', target_level: null, progress: 0, paused: false, notes: '', sort: 3 },
+    B('Herrenhaus Kabash', 'Prestige', 0, [
+      L('Ruine'),
+      L('Notdürftig instand gesetzt', { cost: { dukaten: 120, holzstaemme: 10, bretter: 20, bruchstein: 30 }, work: { handwerk: 8, hilfs: 12 }, workers: { verwaltung: 2 }, production: { dukaten: 40 } }),
+      L('Herrenhaus', { cost: { dukaten: 300, bretter: 40, bruchstein: 60, ziegel: 400 }, work: { handwerk: 18, hilfs: 24 }, workers: { verwaltung: 3, versorgung: 2 }, production: { dukaten: 80 } }),
+    ], { sort: 1, notes: 'Sitz der Lehnsherrin. Die Verwaltung bringt Abgaben ein.' }),
+    B('Gehöft am Bach', 'Produktion', 1, [
+      L('Verlassen'),
+      L('Kleines Gehöft', { cost: { dukaten: 40, holzstaemme: 10, bretter: 10 }, work: { handwerk: 2, hilfs: 3 }, workers: { landwirtschaft: 10 }, production: { dukaten: 25 } }),
+      L('Gutshof', { cost: { dukaten: 120, bretter: 25, bruchstein: 20 }, work: { handwerk: 6, hilfs: 10 }, workers: { landwirtschaft: 18, transport: 1 }, production: { dukaten: 55 } }),
+    ], { sort: 2 }),
+    B('Alter Steinbruch', 'Produktion', 0, [
+      L('Verfallen'),
+      L('Steinbruch', { cost: { dukaten: 50, holzstaemme: 5, bretter: 5 }, work: { handwerk: 1, hilfs: 4 }, workers: { hilfs: 6, handwerk: 1 }, production: { bruchstein: 25 } }),
+      L('Großer Steinbruch', { cost: { dukaten: 110, holzstaemme: 10, bretter: 10 }, work: { handwerk: 4, hilfs: 12 }, workers: { hilfs: 10, handwerk: 2, transport: 1 }, production: { bruchstein: 55 } }),
+    ], { sort: 3 }),
+    B('Kornspeicher', 'Lager', 0, [
+      L('Nicht gebaut'),
+      L('Kornspeicher', { cost: { dukaten: 60, bretter: 30, bruchstein: 20 }, work: { handwerk: 4, hilfs: 6 } }),
+    ], { sort: 4 }),
   ];
+  const S = (kind, provider, name, input, output, max, sort, description = '') => ({ id: uid(), kind, provider, name, description, input, output, max_per_quarter: max, active: true, sort });
   const services = [
-    { id: uid(), provider: 'Sägewerk am Fluss', name: 'Stämme zu Brettern schneiden', description: 'Je Stamm entstehen drei Bretter.', input: { dukaten: 2, holzstaemme: 1 }, output: { bretter: 3 }, max_per_quarter: 60, active: true, sort: 1 },
-    { id: uid(), provider: 'Holzhändler', name: 'Holzstämme kaufen', description: '', input: { dukaten: 3 }, output: { holzstaemme: 1 }, max_per_quarter: 100, active: true, sort: 2 },
-    { id: uid(), provider: 'Steinmetzhütte', name: 'Bruchstein kaufen', description: '', input: { dukaten: 2 }, output: { bruchstein: 1 }, max_per_quarter: 100, active: true, sort: 3 },
-    { id: uid(), provider: 'Ziegelbrennerei im Nachbarlehen', name: 'Ziegel kaufen (je 10 Stück)', description: '', input: { dukaten: 1 }, output: { ziegel: 10 }, max_per_quarter: 80, active: true, sort: 4 },
+    S('dienst', 'Sägewerk am Fluss', 'Stämme zu Brettern schneiden', { dukaten: 2, holzstaemme: 1 }, { bretter: 3 }, 60, 1, 'Je Stamm entstehen drei Bretter.'),
+    S('dienst', 'Holzhändler', 'Holzstämme kaufen', { dukaten: 3 }, { holzstaemme: 1 }, 100, 2),
+    S('dienst', 'Steinmetzhütte', 'Bruchstein kaufen', { dukaten: 2 }, { bruchstein: 1 }, 100, 3),
+    S('dienst', 'Ziegelbrennerei im Nachbarlehen', 'Ziegel kaufen (je 10 Stück)', { dukaten: 1 }, { ziegel: 10 }, 80, 4),
+    S('verkauf', 'Holzhändler', 'Holzstämme verkaufen', { holzstaemme: 1 }, { dukaten: 2 }, 100, 11),
+    S('verkauf', 'Zimmerei im Umland', 'Bretter verkaufen', { bretter: 1 }, { dukaten: 1.5 }, 80, 12),
+    S('verkauf', 'Bauherren im Umland', 'Bruchstein verkaufen', { bruchstein: 1 }, { dukaten: 1 }, 100, 13),
   ];
-  const game = [{ id: 1, title: 'Lehen Kabash', year: 1020, quarter: 1, start_snapshot: {} }];
-  const db = { game, resources, worker_categories, building_types, buildings, services, orders: [], journal: [], reports: [] };
+  const game = [{ id: 1, title: DEFAULT_TITLE, year: 1020, quarter: 1, start_snapshot: {} }];
+  const db = { game, resources, worker_categories, buildings, services, orders: [], journal: [], reports: [] };
   db.game[0].start_snapshot = snapshotOf(db);
   return db;
 }
+
+/* ältere Datenstände auf das aktuelle Format bringen */
+function normalize(d) {
+  for (const t of TABLES) d[t] = d[t] || [];
+  d.resources.forEach(r => r.amount = Number(r.amount));
+  d.worker_categories.forEach(c => { c.wage = Number(c.wage); c.total = Number(c.total); });
+  d.buildings.forEach(b => {
+    if (!Array.isArray(b.levels) || !b.levels.length) b.levels = [L('Verfallen')];
+    b.levels = b.levels.map(l => ({ ...L(l.name), ...l, work: l.work || mult(l.build_workers, l.quarters || 1) }));
+    b.category = b.category || '';
+    b.work_left = b.work_left || {};
+    b.assigned = b.assigned || {};
+  });
+  d.services.forEach(s => { s.kind = s.kind || 'dienst'; });
+  return d;
+}
+const mult = (m, f) => Object.fromEntries(Object.entries(m || {}).map(([k, v]) => [k, Number(v) * f]));
 
 /* ---------------------------------------------------------------------
    Datenspeicher: lokal (localStorage) oder Supabase
    --------------------------------------------------------------------- */
 class LocalStore {
-  constructor() { this.key = 'kabash-lehen-v1'; this.kind = 'local'; }
+  constructor() { this.key = 'kabash-lehen-v2'; this.kind = 'local'; }
   async loadAll() {
     try { const raw = localStorage.getItem(this.key); return raw ? JSON.parse(raw) : null; } catch { return null; }
   }
@@ -104,11 +123,7 @@ class SupabaseStore {
       if (error) throw new Error(`Tabelle „${t}“: ${error.message}`);
       out[t] = data || [];
     }
-    if (!out.game.length) return null;
-    // numerische Felder normalisieren
-    out.resources.forEach(r => r.amount = Number(r.amount));
-    out.worker_categories.forEach(c => c.wage = Number(c.wage));
-    return out;
+    return out.game.length ? out : null;
   }
   async upsert(table, rows) {
     if (!rows.length) return;
@@ -121,10 +136,8 @@ class SupabaseStore {
     if (error) throw new Error(`Löschen (${table}): ${error.message}`);
   }
   async replaceAll(data) {
-    // erst alles löschen (Reihenfolge egal, keine Fremdschlüssel), dann neu schreiben
     for (const t of TABLES) {
-      const pk = pkOf(t);
-      const { error } = await this.sb.from(t).delete().not(pk, 'is', null);
+      const { error } = await this.sb.from(t).delete().not(pkOf(t), 'is', null);
       if (error) throw new Error(`Leeren (${t}): ${error.message}`);
     }
     for (const t of TABLES) await this.upsert(t, data[t] || []);
@@ -162,10 +175,11 @@ const game = () => db.game[0];
 const qLabel = (y, q) => `Q${q} ${y} BF`;
 const resName = k => db.resources.find(r => r.key === k)?.name || k;
 const catName = k => db.worker_categories.find(c => c.key === k)?.name || k;
-const typeOf = b => db.building_types.find(t => t.key === b.type_key);
-const levelOf = (b, lvl) => typeOf(b)?.levels?.[lvl];
+const levelOf = (b, lvl) => b.levels?.[lvl];
 const amounts = () => Object.fromEntries(db.resources.map(r => [r.key, Number(r.amount)]));
 const isEmptyMap = m => !m || !Object.values(m).some(v => Number(v));
+const sumMap = m => Object.values(m || {}).reduce((a, v) => a + Number(v || 0), 0);
+const clean = m => Object.fromEntries(Object.entries(m || {}).filter(([, v]) => Number(v)));
 
 function mapText(m, nameFn = resName) {
   if (isEmptyMap(m)) return '—';
@@ -194,6 +208,8 @@ const scale = (m, f) => Object.fromEntries(Object.entries(m || {}).map(([k, v]) 
 const affordable = (R, cost) => Object.entries(cost || {}).every(([k, v]) => (R[k] ?? 0) >= Number(v));
 const addTo = (R, m, sign = 1) => { for (const [k, v] of Object.entries(m || {})) R[k] = (R[k] ?? 0) + sign * Number(v); return R; };
 const missing = (R, cost) => Object.entries(cost || {}).filter(([k, v]) => (R[k] ?? 0) < Number(v)).map(([k, v]) => `${fmt(v - (R[k] ?? 0))} ${resName(k)}`).join(', ');
+/* wie viele Einheiten eines Auftrags sind bezahlbar? */
+const maxUnits = (R, input) => Math.min(...Object.entries(input || {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => Math.floor((R[k] ?? 0) / Number(v) + 1e-9)), Infinity);
 
 function snapshotOf(d) {
   return {
@@ -202,7 +218,7 @@ function snapshotOf(d) {
   };
 }
 
-/* Arbeitskräfte-Verteilung: Baustellen zuerst, dann Betriebe in Sortierreihenfolge */
+/* Arbeitskräfte-Verteilung: Bautrupps zuerst, dann Betriebe in Sortierreihenfolge */
 function allocation(excludeId = null) {
   const total = Object.fromEntries(db.worker_categories.map(c => [c.key, Number(c.total)]));
   const bound = Object.fromEntries(db.worker_categories.map(c => [c.key, 0]));
@@ -210,9 +226,8 @@ function allocation(excludeId = null) {
   const sorted = [...db.buildings].sort(bySort);
   for (const b of sorted) {
     if (b.id === excludeId || b.status !== 'im_bau') continue;
-    const need = levelOf(b, b.target_level)?.build_workers || {};
-    addTo(bound, need);
-    info[b.id] = { role: 'bau', need, ok: true };
+    addTo(bound, b.assigned);
+    info[b.id] = { role: 'bau', need: b.assigned, ok: true };
   }
   for (const b of sorted) {
     if (b.id === excludeId || b.status === 'im_bau' || b.paused || b.level < 1) continue;
@@ -265,8 +280,8 @@ const num = (form, name, def = 0) => { const v = val(form, name).replace(',', '.
    --------------------------------------------------------------------- */
 function renderHeader() {
   const g = game();
-  $('#title').textContent = g.title || 'Lehen Kabash';
-  document.title = g.title || 'Lehen Kabash';
+  $('#title').textContent = g.title || DEFAULT_TITLE;
+  document.title = g.title || DEFAULT_TITLE;
   $('#date').textContent = `${qLabel(g.year, g.quarter)} · ${MONTHS[g.quarter - 1]}`;
   const s = $('#session');
   if (store.kind === 'local') {
@@ -282,14 +297,26 @@ function render() {
   if (!db) return;
   renderHeader();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === currentTab));
-  const main = $('#main');
-  const views = { overview: viewOverview, buildings: viewBuildings, services: viewServices, reports: viewReports, admin: viewAdmin };
-  main.innerHTML = views[currentTab]();
+  const views = { overview: viewOverview, buildings: viewBuildings, trade: viewTrade, reports: viewReports, admin: viewAdmin };
+  $('#main').innerHTML = (views[currentTab] || viewOverview)();
 }
 
 /* ---------------------------------------------------------------------
    Übersicht
    --------------------------------------------------------------------- */
+const kindLabel = k => ({ buchung: 'Buchung', bau: 'Bau', personal: 'Personal', notiz: 'Notiz' }[k] || k);
+function changesText(ch) {
+  const parts = [];
+  if (!isEmptyMap(ch?.resources)) parts.push(Object.entries(ch.resources).map(([k, v]) => `${signed(v)} ${resName(k)}`).join(', '));
+  if (!isEmptyMap(ch?.workers)) parts.push(Object.entries(ch.workers).map(([k, v]) => `${signed(v)} ${catName(k)}`).join(', '));
+  return parts.join('; ');
+}
+function plannedOrders() {
+  const g = game();
+  return db.orders.filter(o => o.year === g.year && o.quarter === g.quarter && o.status === 'geplant')
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+}
+
 function viewOverview() {
   const g = game(), al = allocation(), E = canEdit();
   const res = [...db.resources].sort(bySort).map(r => `
@@ -301,17 +328,18 @@ function viewOverview() {
     <td class="num ${al.free[c.key] < 0 ? 'neg' : ''}"><strong>${fmt(al.free[c.key])}</strong></td></tr>`).join('');
 
   const sites = db.buildings.filter(b => b.status === 'im_bau').sort(bySort).map(b => {
-    const lv = levelOf(b, b.target_level) || {}; const q = lv.quarters || 1;
-    return `<li><strong>${esc(b.name)}</strong> → ${esc(lv.name || 'Stufe ' + b.target_level)} <span class="muted small">(${b.progress}/${q} Quartale)</span></li>`;
+    const lv = levelOf(b, b.target_level) || {};
+    return `<li><strong>${esc(b.name)}</strong> → ${esc(lv.name || 'Stufe ' + b.target_level)}
+      <div class="small muted">Noch offen: ${mapText(b.work_left, catName)} · eingeteilt: ${isEmptyMap(b.assigned) ? '<span class="neg">niemand</span>' : mapText(b.assigned, catName)}</div></li>`;
   }).join('');
 
-  const orders = db.orders.filter(o => o.year === g.year && o.quarter === g.quarter && o.status === 'geplant').map(o => {
+  const orders = plannedOrders().map(o => {
     const s = db.services.find(x => x.id === o.service_id);
-    return `<li>${fmt(o.quantity)} × ${esc(s?.name || '?')} <span class="muted small">(${esc(s?.provider || '')})</span></li>`;
+    return `<li>${s?.kind === 'verkauf' ? 'Verkauf' : 'Auftrag'}: ${fmt(o.quantity)} × ${esc(s?.name || '?')} <span class="muted small">(${esc(s?.provider || '')})</span></li>`;
   }).join('');
 
   const jr = db.journal.filter(j => j.year === g.year && j.quarter === g.quarter).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-  const journal = jr.map(j => `<li><span class="badge paused">${esc(kindLabel(j.kind))}</span> ${esc(j.text)}${isEmptyMap(j.changes) ? '' : ` <span class="small muted">(${changesText(j.changes)})</span>`}</li>`).join('');
+  const journal = jr.map(j => `<li><span class="badge paused">${esc(kindLabel(j.kind))}</span> ${esc(j.text)}${changesText(j.changes) ? ` <span class="small muted">(${esc(changesText(j.changes))})</span>` : ''}</li>`).join('');
 
   const problems = Object.entries(al.info).filter(([, i]) => !i.ok).map(([id]) => db.buildings.find(b => b.id === id)?.name);
 
@@ -331,22 +359,15 @@ function viewOverview() {
     <div class="card">
       <h2>Dieses Quartal</h2>
       <h3>Baustellen</h3>${sites ? `<ul>${sites}</ul>` : '<p class="empty">Keine Baustellen.</p>'}
-      <h3>Aufträge an Dienstleister</h3>${orders ? `<ul>${orders}</ul>` : '<p class="empty">Keine Aufträge geplant.</p>'}
+      <h3>Handel & Aufträge</h3>${orders ? `<ul>${orders}</ul>` : '<p class="empty">Nichts geplant.</p>'}
       <h3>Journal</h3>${journal ? `<ul>${journal}</ul>` : '<p class="empty">Noch keine Einträge.</p>'}
     </div>
     ${E ? `<div class="card span row">
       <div><h2 style="margin:0">Quartal abschließen</h2>
-      <p class="muted small" style="margin:.2rem 0 0">Führt Aufträge aus, lässt Betriebe produzieren, zahlt Löhne, treibt Baustellen voran und erstellt den Quartalsbericht für ${qLabel(g.year, g.quarter)}.</p></div>
+      <p class="muted small" style="margin:.2rem 0 0">Führt Aufträge aus, lässt Betriebe produzieren, verkauft Waren, zahlt Löhne, lässt die Bautrupps arbeiten und erstellt den Quartalsbericht für ${qLabel(g.year, g.quarter)}.</p></div>
       <span class="spacer"></span><button class="btn primary big" data-action="end-quarter">${qLabel(g.year, g.quarter)} abschließen</button>
     </div>` : ''}
   </div>`;
-}
-const kindLabel = k => ({ buchung: 'Buchung', bau: 'Bau', personal: 'Personal', notiz: 'Notiz' }[k] || k);
-function changesText(ch) {
-  const parts = [];
-  if (!isEmptyMap(ch.resources)) parts.push(Object.entries(ch.resources).map(([k, v]) => `${signed(v)} ${resName(k)}`).join(', '));
-  if (!isEmptyMap(ch.workers)) parts.push(Object.entries(ch.workers).map(([k, v]) => `${signed(v)} ${catName(k)}`).join(', '));
-  return esc(parts.join('; '));
 }
 
 /* ---------------------------------------------------------------------
@@ -360,90 +381,126 @@ function buildingState(b, al) {
   return `<span class="badge active">In Betrieb</span>`;
 }
 
+function buildingCard(b, al, R, E) {
+  const lvls = b.levels || []; const cur = lvls[b.level] || {};
+  const maxLvl = lvls.length - 1;
+  let body = `<dl class="kv">
+    <dt>Stufe</dt><dd>${b.level} / ${maxLvl} – ${esc(cur.name || '')}</dd>`;
+  if (b.level >= 1 && b.status !== 'im_bau') body += `
+    ${isEmptyMap(cur.workers) ? '' : `<dt>Arbeiter</dt><dd>${mapText(cur.workers, catName)}</dd>`}
+    ${isEmptyMap(cur.upkeep) ? '' : `<dt>Verbrauch</dt><dd>${mapText(cur.upkeep)} <span class="muted small">/ Quartal</span></dd>`}
+    ${isEmptyMap(cur.production) ? '' : `<dt>Ertrag</dt><dd>${mapText(cur.production)} <span class="muted small">/ Quartal</span></dd>`}`;
+  body += `</dl>`;
+
+  if (b.status === 'im_bau') {
+    const tl = lvls[b.target_level] || {};
+    const total = sumMap(tl.work), left = sumMap(b.work_left);
+    const pct = total ? Math.round((total - left) / total * 100) : 0;
+    body += `<div class="next"><strong>Ausbau zu: ${esc(tl.name || 'Stufe ' + b.target_level)}</strong>
+      <div class="progress"><span style="width:${pct}%"></span></div>
+      <dl class="kv small">
+        <dt>Noch offen</dt><dd>${mapText(b.work_left, catName)}</dd>
+        <dt>Eingeteilt</dt><dd>${isEmptyMap(b.assigned) ? '<span class="neg">niemand – die Baustelle ruht</span>' : mapText(b.assigned, catName)}</dd>
+        <dt>Fertig in</dt><dd>${etaText(b)}</dd>
+      </dl>
+      ${E ? `<button class="btn" data-action="assign" data-id="${b.id}">Bautrupp einteilen</button>` : ''}</div>`;
+  } else if (b.level < maxLvl) {
+    const nl = lvls[b.level + 1];
+    const costOk = affordable(R, nl.cost);
+    body += `<div class="next"><strong>${b.level === 0 ? 'Bau' : 'Nächste Stufe'}: ${esc(nl.name)}</strong>
+      <dl class="kv small">
+        <dt>Kosten</dt><dd class="${costOk ? '' : 'neg'}">${mapText(nl.cost)}</dd>
+        <dt>Arbeiter</dt><dd>${mapText(nl.work, catName)}</dd>
+        ${afterText(nl) ? `<dt>Danach</dt><dd>${afterText(nl)}</dd>` : ''}
+      </dl>
+      ${E ? `<button class="btn primary" data-action="build" data-id="${b.id}" ${costOk ? '' : 'disabled'}
+        title="${costOk ? '' : 'Es fehlen: ' + esc(missing(R, nl.cost))}">${b.level === 0 ? 'Bau beginnen' : 'Ausbau beginnen'}</button>` : ''}
+    </div>`;
+  } else {
+    body += `<div class="next small muted">Höchste Ausbaustufe erreicht.</div>`;
+  }
+  if (b.notes) body += `<p class="small muted"><em>${esc(b.notes)}</em></p>`;
+  const actions = E ? `<div class="actions">
+    ${b.level >= 1 && b.status !== 'im_bau' ? `<button class="btn" data-action="toggle-pause" data-id="${b.id}">${b.paused ? 'Wieder in Betrieb' : 'Stilllegen'}</button>` : ''}
+    ${b.status === 'im_bau' ? `<button class="btn danger" data-action="cancel-build" data-id="${b.id}">Bau abbrechen</button>` : ''}
+    <button class="btn ghost" data-action="edit-building" data-id="${b.id}">Bearbeiten</button></div>` : '';
+  return `<div class="card"><div class="card-head"><h3>${esc(b.name)}</h3>${buildingState(b, al)}</div>${body}${actions}</div>`;
+}
+
+function afterText(l) {
+  return [isEmptyMap(l.production) ? '' : 'Ertrag ' + mapText(l.production),
+    isEmptyMap(l.upkeep) ? '' : 'verbraucht ' + mapText(l.upkeep),
+    isEmptyMap(l.workers) ? '' : 'braucht ' + mapText(l.workers, catName)].filter(Boolean).join(' · ');
+}
+function etaText(b) {
+  const per = Object.entries(b.work_left || {}).filter(([, v]) => v > 0);
+  if (!per.length) return 'diesem Quartal';
+  let q = 0;
+  for (const [k, v] of per) { const a = Number(b.assigned?.[k] || 0); if (!a) return 'unbestimmt – es fehlt ' + catName(k); q = Math.max(q, Math.ceil(v / a)); }
+  return q === 1 ? 'diesem Quartal (bei gleicher Besetzung)' : `${q} Quartalen (bei gleicher Besetzung)`;
+}
+
 function viewBuildings() {
   const al = allocation(), E = canEdit(), R = amounts();
-  const cards = [...db.buildings].sort(bySort).map(b => {
-    const t = typeOf(b); const lvls = t?.levels || []; const cur = lvls[b.level] || {};
-    const maxLvl = lvls.length - 1;
-    let body = `<dl class="kv">
-      <dt>Art</dt><dd>${esc(t?.name || b.type_key)}</dd>
-      <dt>Stufe</dt><dd>${b.level} / ${maxLvl} – ${esc(cur.name || '')}</dd>`;
-    if (b.level >= 1 && b.status !== 'im_bau') body += `
-      <dt>Arbeiter</dt><dd>${mapText(cur.workers, catName)}</dd>
-      <dt>Verbrauch</dt><dd>${mapText(cur.upkeep)} <span class="muted small">/ Quartal</span></dd>
-      <dt>Ertrag</dt><dd>${mapText(cur.production)} <span class="muted small">/ Quartal</span></dd>`;
-    body += `</dl>`;
-
-    if (b.status === 'im_bau') {
-      const tl = lvls[b.target_level] || {}; const q = tl.quarters || 1;
-      body += `<div class="next"><strong>Ausbau zu: ${esc(tl.name || 'Stufe ' + b.target_level)}</strong>
-        <div class="progress"><span style="width:${Math.min(100, b.progress / q * 100)}%"></span></div>
-        <div class="small muted">${b.progress} von ${q} Quartal(en) · bindet ${mapText(tl.build_workers, catName)}</div></div>`;
-    } else if (b.level < maxLvl) {
-      const nl = lvls[b.level + 1];
-      const freeHere = allocation(b.id).free;
-      const workersOk = Object.entries(nl.build_workers || {}).every(([k, n]) => (freeHere[k] ?? 0) >= n);
-      const costOk = affordable(R, nl.cost);
-      body += `<div class="next"><strong>${b.level === 0 ? 'Wiederaufbau' : 'Nächste Stufe'}: ${esc(nl.name)}</strong>
-        <dl class="kv small">
-          <dt>Kosten</dt><dd class="${costOk ? '' : 'neg'}">${mapText(nl.cost)}</dd>
-          <dt>Bautrupp</dt><dd class="${workersOk ? '' : 'neg'}">${mapText(nl.build_workers, catName)}</dd>
-          <dt>Dauer</dt><dd>${nl.quarters || 1} Quartal(e)</dd>
-          <dt>Danach</dt><dd>${mapText(nl.production)}${isEmptyMap(nl.upkeep) ? '' : ' · verbraucht ' + mapText(nl.upkeep)}</dd>
-        </dl>
-        ${E ? `<button class="btn primary" data-action="build" data-id="${b.id}" ${costOk && workersOk ? '' : 'disabled'}
-          title="${costOk ? (workersOk ? '' : 'Nicht genug freie Arbeitskräfte') : 'Es fehlen: ' + esc(missing(R, nl.cost))}">${b.level === 0 ? 'Wiederaufbau beginnen' : 'Ausbau beginnen'}</button>` : ''}
-      </div>`;
-    } else {
-      body += `<div class="next small muted">Höchste Ausbaustufe erreicht.</div>`;
-    }
-    if (b.notes) body += `<p class="small muted"><em>${esc(b.notes)}</em></p>`;
-    const actions = E ? `<div class="actions">
-      ${b.level >= 1 && b.status !== 'im_bau' ? `<button class="btn" data-action="toggle-pause" data-id="${b.id}">${b.paused ? 'Wieder in Betrieb' : 'Stilllegen'}</button>` : ''}
-      ${b.status === 'im_bau' ? `<button class="btn danger" data-action="cancel-build" data-id="${b.id}">Bau abbrechen</button>` : ''}
-      <button class="btn ghost" data-action="edit-building" data-id="${b.id}">Bearbeiten</button></div>` : '';
-    return `<div class="card"><div class="card-head"><h3>${esc(b.name)}</h3>${buildingState(b, al)}</div>${body}${actions}</div>`;
-  }).join('');
+  const groups = {};
+  for (const b of [...db.buildings].sort(bySort)) (groups[b.category || 'Ohne Kategorie'] ||= []).push(b);
+  const order = Object.keys(groups).sort((a, b) => {
+    const ia = CATEGORIES.indexOf(a), ib = CATEGORIES.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+  const html = order.map(cat => `<section><h2 class="cat-head">${esc(cat)}</h2>
+    <div class="grid">${groups[cat].map(b => buildingCard(b, al, R, E)).join('')}</div></section>`).join('');
   return `<div class="row" style="margin-bottom:1rem"><h2 style="margin:0">Gebäude des Lehens</h2><span class="spacer"></span>
     ${E ? `<button class="btn primary" data-action="new-building">Gebäude hinzufügen</button>` : ''}</div>
-    <p class="small muted" style="margin-top:-.5rem">Während eines Ausbaus ruht der Betrieb. Arbeitskräfte werden zuerst an Baustellen, dann an Betriebe in der angezeigten Reihenfolge verteilt.</p>
-    ${cards ? `<div class="grid">${cards}</div>` : '<p class="empty">Noch keine Gebäude.</p>'}`;
+    <p class="small muted" style="margin-top:-.5rem">Bauarbeiten werden in Arbeitern gerechnet: Braucht ein Bau 10 Handwerker und du teilst 8 ein, bleiben nach dem Quartal 2 offen. Während eines Ausbaus ruht der Betrieb.</p>
+    ${html || '<p class="empty">Noch keine Gebäude.</p>'}`;
 }
 
 /* ---------------------------------------------------------------------
-   Dienstleistungen
+   Handel: Verkauf & Dienstleistungen
    --------------------------------------------------------------------- */
-function viewServices() {
+function plannedQty(sid) { return plannedOrders().filter(o => o.service_id === sid).reduce((s, o) => s + o.quantity, 0); }
+
+function serviceCard(s, E) {
+  const g = game(), p = plannedQty(s.id), sale = s.kind === 'verkauf';
+  const [res] = Object.keys(s.input || {});
+  const per = sale
+    ? `<dt>Preis</dt><dd><strong>${fmt(s.output?.dukaten)} Dukaten</strong> je ${esc(resName(res))}</dd><dt>Vorrat</dt><dd>${fmt(amounts()[res])}</dd>`
+    : `<dt>Je Einheit</dt><dd>${mapText(s.input)} → <strong>${mapText(s.output)}</strong></dd>`;
+  return `<div class="card">
+    <div class="card-head"><h3>${esc(s.name)}</h3>${s.active ? '' : '<span class="badge paused">Inaktiv</span>'}</div>
+    <div class="muted small">${esc(s.provider)}</div>
+    ${s.description ? `<p class="small">${esc(s.description)}</p>` : ''}
+    <dl class="kv small">${per}
+      <dt>Höchstens</dt><dd>${s.max_per_quarter ? fmt(s.max_per_quarter) + ' pro Quartal' : 'unbegrenzt'}</dd>
+      <dt>Geplant</dt><dd>${fmt(p)} in ${qLabel(g.year, g.quarter)}</dd>
+    </dl>
+    ${E ? `<div class="actions">${s.active ? `<button class="btn primary" data-action="order" data-id="${s.id}">${sale ? 'Verkaufen' : 'Auftrag erteilen'}</button>` : ''}
+      <button class="btn ghost" data-action="${sale ? 'edit-sale' : 'edit-service'}" data-id="${s.id}">Bearbeiten</button></div>` : ''}
+  </div>`;
+}
+
+function viewTrade() {
   const g = game(), E = canEdit();
-  const planned = sid => db.orders.filter(o => o.service_id === sid && o.year === g.year && o.quarter === g.quarter && o.status === 'geplant').reduce((s, o) => s + o.quantity, 0);
-  const rows = [...db.services].sort(bySort).map(s => {
-    const p = planned(s.id);
-    return `<div class="card">
-      <div class="card-head"><h3>${esc(s.name)}</h3>${s.active ? '' : '<span class="badge paused">Inaktiv</span>'}</div>
-      <div class="muted small">${esc(s.provider)}</div>
-      ${s.description ? `<p class="small">${esc(s.description)}</p>` : ''}
-      <dl class="kv small">
-        <dt>Je Einheit</dt><dd>${mapText(s.input)} → <strong>${mapText(s.output)}</strong></dd>
-        <dt>Höchstens</dt><dd>${s.max_per_quarter ? fmt(s.max_per_quarter) + ' pro Quartal' : 'unbegrenzt'}</dd>
-        <dt>Geplant</dt><dd>${fmt(p)} in ${qLabel(g.year, g.quarter)}</dd>
-      </dl>
-      ${E ? `<div class="actions">${s.active ? `<button class="btn primary" data-action="order" data-id="${s.id}">Auftrag erteilen</button>` : ''}
-        <button class="btn ghost" data-action="edit-service" data-id="${s.id}">Bearbeiten</button></div>` : ''}
-    </div>`;
-  }).join('');
+  const sales = db.services.filter(s => s.kind === 'verkauf').sort(bySort).map(s => serviceCard(s, E)).join('');
+  const services = db.services.filter(s => s.kind !== 'verkauf').sort(bySort).map(s => serviceCard(s, E)).join('');
   const orders = db.orders.filter(o => o.year === g.year && o.quarter === g.quarter).map(o => {
     const s = db.services.find(x => x.id === o.service_id);
-    return `<tr><td>${esc(s?.provider || '')}</td><td>${esc(s?.name || '(gelöscht)')}</td><td class="num">${fmt(o.quantity)}</td>
+    return `<tr><td>${s?.kind === 'verkauf' ? 'Verkauf' : 'Auftrag'}</td><td>${esc(s?.provider || '')}</td><td>${esc(s?.name || '(gelöscht)')}</td><td class="num">${fmt(o.quantity)}</td>
       <td>${s ? mapText(scale(s.input, o.quantity)) : ''}</td><td>${s ? mapText(scale(s.output, o.quantity)) : ''}</td>
       <td>${E ? `<button class="linkish" data-action="cancel-order" data-id="${o.id}">streichen</button>` : ''}</td></tr>`;
   }).join('');
-  return `<div class="row" style="margin-bottom:1rem"><h2 style="margin:0">Dienstleistungen & Handel</h2><span class="spacer"></span>
-    ${E ? `<button class="btn primary" data-action="new-service">Dienstleistung anlegen</button>` : ''}</div>
-    <p class="small muted" style="margin-top:-.5rem">Aufträge werden beim Quartalsabschluss ausgeführt und bezahlt – in der Reihenfolge, in der sie erteilt wurden. Reichen die Mittel nicht, wird der Auftrag abgelehnt.</p>
-    <section class="card" style="margin-bottom:1rem"><h2>Aufträge für ${qLabel(g.year, g.quarter)}</h2>
-      ${orders ? `<table><thead><tr><th>Anbieter</th><th>Leistung</th><th class="num">Menge</th><th>Kosten</th><th>Ertrag</th><th></th></tr></thead><tbody>${orders}</tbody></table>` : '<p class="empty">Keine Aufträge.</p>'}
+  return `<h2>Handel</h2>
+    <p class="small muted" style="margin-top:-.3rem">Alles wird beim Quartalsabschluss abgewickelt: erst Aufträge an Dienstleister, dann produzieren die Betriebe, danach wird verkauft – so lässt sich auch die Ernte des laufenden Quartals verkaufen. Reicht der Vorrat oder das Geld nicht, wird nur so viel abgewickelt wie möglich.</p>
+    <section class="card"><h2>Geplant für ${qLabel(g.year, g.quarter)}</h2>
+      ${orders ? `<table><thead><tr><th>Art</th><th>Partner</th><th>Leistung</th><th class="num">Menge</th><th>Gibst du</th><th>Bekommst du</th><th></th></tr></thead><tbody>${orders}</tbody></table>` : '<p class="empty">Nichts geplant.</p>'}
     </section>
-    ${rows ? `<div class="grid">${rows}</div>` : '<p class="empty">Noch keine Dienstleistungen.</p>'}`;
+    <section><div class="row"><h2 class="cat-head" style="margin:0">Verkauf von Gütern</h2><span class="spacer"></span>
+      ${E ? `<button class="btn" data-action="new-sale">Abnehmer anlegen</button>` : ''}</div>
+      ${sales ? `<div class="grid" style="margin-top:.6rem">${sales}</div>` : '<p class="empty">Noch keine Abnehmer.</p>'}</section>
+    <section><div class="row"><h2 class="cat-head" style="margin:0">Dienstleistungen & Einkauf</h2><span class="spacer"></span>
+      ${E ? `<button class="btn" data-action="new-service">Dienstleistung anlegen</button>` : ''}</div>
+      ${services ? `<div class="grid" style="margin-top:.6rem">${services}</div>` : '<p class="empty">Noch keine Dienstleistungen.</p>'}</section>`;
 }
 
 /* ---------------------------------------------------------------------
@@ -454,36 +511,39 @@ function viewReports() {
   if (!reps.length) return `<h2>Quartalsberichte</h2><p class="empty">Noch keine Berichte. Der erste entsteht, wenn ${qLabel(game().year, game().quarter)} abgeschlossen wird.</p>`;
   const sel = reps.find(r => r.id === openReportId) || reps[0];
   const list = reps.map(r => `<button class="btn ${r.id === sel.id ? 'primary' : 'ghost'}" data-action="open-report" data-id="${r.id}">${qLabel(r.year, r.quarter)}</button>`).join('');
-  return `<div class="grid" style="grid-template-columns: 180px 1fr; align-items:start">
-    <div class="report-list no-print" style="display:flex;flex-direction:column;gap:.35rem">${list}</div>
+  return `<div class="report-layout">
+    <div class="report-list no-print">${list}</div>
     <div>${renderReport(sel)}<div class="actions no-print"><button class="btn" onclick="window.print()">Drucken / als PDF</button></div></div></div>`;
 }
 
 function renderReport(r) {
   const d = r.data || {};
   const keys = [...new Set([...Object.keys(d.start?.resources || {}), ...Object.keys(d.end?.resources || {})])];
+  const tone = x => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
   const resRows = keys.map(k => {
     const a = d.start?.resources?.[k] ?? 0, b = d.end?.resources?.[k] ?? 0, diff = b - a;
     return `<tr><td>${esc(d.names?.resources?.[k] || resName(k))}</td><td class="num">${fmt(a)}</td><td class="num">${fmt(b)}</td>
-      <td class="num ${diff > 0 ? 'pos' : diff < 0 ? 'neg' : ''}">${diff ? signed(diff) : '±0'}</td></tr>`;
+      <td class="num ${tone(diff)}">${diff ? signed(diff) : '±0'}</td></tr>`;
   }).join('');
-  const wk = Object.keys(d.end?.workers || {});
-  const wRows = wk.map(k => {
+  const wRows = Object.keys(d.end?.workers || {}).map(k => {
     const a = d.start?.workers?.[k] ?? 0, b = d.end?.workers?.[k] ?? 0, diff = b - a;
-    return `<tr><td>${esc(d.names?.workers?.[k] || catName(k))}</td><td class="num">${fmt(b)}</td><td class="num ${diff > 0 ? 'pos' : diff < 0 ? 'neg' : ''}">${diff ? signed(diff) : '±0'}</td>
-      <td class="num">${fmt(d.bound?.[k] ?? 0)}</td><td class="num">${fmt((b) - (d.bound?.[k] ?? 0))}</td></tr>`;
+    return `<tr><td>${esc(d.names?.workers?.[k] || catName(k))}</td><td class="num">${fmt(b)}</td><td class="num ${tone(diff)}">${diff ? signed(diff) : '±0'}</td>
+      <td class="num">${fmt(d.bound?.[k] ?? 0)}</td><td class="num">${fmt(b - (d.bound?.[k] ?? 0))}</td></tr>`;
   }).join('');
   const li = (arr, f) => arr?.length ? `<ul>${arr.map(f).join('')}</ul>` : '<p class="empty">—</p>';
+  const tradeLine = o => `<li>${o.ok ? '' : '<span class="neg">'}${fmt(o.done ?? o.quantity)}${o.done != null && o.done !== o.quantity ? ` von ${fmt(o.quantity)}` : ''} × ${esc(o.name)} (${esc(o.provider)})${o.ok || o.done ? `: ${esc(o.output_text)} für ${esc(o.input_text)}` : ''}${o.reason ? ` – ${esc(o.reason)}` : ''}${o.ok ? '' : '</span>'}</li>`;
   return `<article class="report">
     <h2>Quartalsbericht ${qLabel(r.year, r.quarter)}</h2>
-    <div class="sub">${esc(d.title || 'Lehen Kabash')} · ${MONTHS[r.quarter - 1]}</div>
+    <div class="sub">${esc(d.title || DEFAULT_TITLE)} · ${MONTHS[r.quarter - 1]}</div>
     <h3>Bauwesen</h3>
-    ${li(d.construction, c => `<li><strong>${esc(c.name)}</strong>: ${c.done ? `fertiggestellt – jetzt <em>${esc(c.level_name)}</em>` : `Bau an „${esc(c.level_name)}“ geht voran (${c.progress}/${c.quarters} Quartale)`}</li>`)}
+    ${li(d.construction, c => `<li><strong>${esc(c.name)}</strong>: ${c.done ? `fertiggestellt – jetzt <em>${esc(c.level_name)}</em>` : c.idle ? `<span class="neg">Baustelle ruhte – kein Bautrupp eingeteilt</span> (offen: ${esc(c.left_text)})` : `Bau an „${esc(c.level_name)}“ – gearbeitet haben ${esc(c.worked_text)}, noch offen: ${esc(c.left_text)}`}</li>`)}
     ${d.started?.length ? `<p class="small">Neu begonnen: ${d.started.map(esc).join(', ')}</p>` : ''}
     <h3>Erträge der Betriebe</h3>
     ${li(d.production, p => `<li><strong>${esc(p.name)}</strong> (${esc(p.level_name)}): ${p.ok ? `${esc(p.production_text)}${p.upkeep_text && p.upkeep_text !== '—' ? ` <span class="muted">bei Verbrauch von ${esc(p.upkeep_text)}</span>` : ''}` : `<span class="neg">${esc(p.reason)}</span>`}</li>`)}
+    <h3>Verkäufe</h3>
+    ${li(d.sales, tradeLine)}
     <h3>Aufträge an Dienstleister</h3>
-    ${li(d.orders, o => `<li>${fmt(o.quantity)} × ${esc(o.name)} (${esc(o.provider)}): ${o.ok ? `${esc(o.output_text)} für ${esc(o.input_text)}` : `<span class="neg">abgelehnt – ${esc(o.reason)}</span>`}</li>`)}
+    ${li(d.orders, tradeLine)}
     ${d.wages?.length ? `<h3>Löhne</h3>${li(d.wages, w => `<li>${esc(w.name)}: ${fmt(w.amount)} Dukaten</li>`)}` : ''}
     <h3>Buchungen & Ereignisse</h3>
     ${li(d.journal, j => `<li><span class="badge paused">${esc(kindLabel(j.kind))}</span> ${esc(j.text)}${j.changes_text ? ` <span class="small muted">(${esc(j.changes_text)})</span>` : ''}</li>`)}
@@ -491,7 +551,7 @@ function renderReport(r) {
     <h3>Ressourcen</h3>
     <table><thead><tr><th>Ressource</th><th class="num">Quartalsbeginn</th><th class="num">Quartalsende</th><th class="num">Veränderung</th></tr></thead><tbody>${resRows}</tbody></table>
     <h3>Arbeitskräfte</h3>
-    <table><thead><tr><th>Bereich</th><th class="num">Bestand</th><th class="num">Veränderung</th><th class="num">Gebunden</th><th class="num">Frei</th></tr></thead><tbody>${wRows}</tbody></table>
+    <table><thead><tr><th>Bereich</th><th class="num">Bestand</th><th class="num">Veränderung</th><th class="num">Eingesetzt</th><th class="num">Frei</th></tr></thead><tbody>${wRows}</tbody></table>
   </article>`;
 }
 
@@ -501,22 +561,17 @@ function renderReport(r) {
 function viewAdmin() {
   const E = canEdit(), g = game();
   if (!E) return `<h2>Verwaltung</h2><p class="empty">Bitte anmelden, um Stammdaten zu bearbeiten.</p>`;
-  const res = [...db.resources].sort(bySort).map(r => `<tr><td>${esc(r.name)}</td><td class="muted small">${esc(r.key)}</td><td>${esc(r.unit || '')}</td><td class="num">${fmt(r.amount)}</td>
+  const res = [...db.resources].sort(bySort).map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.unit || '')}</td><td class="num">${fmt(r.amount)}</td>
     <td><button class="linkish" data-action="edit-resource" data-id="${esc(r.key)}">bearbeiten</button></td></tr>`).join('');
-  const cats = [...db.worker_categories].sort(bySort).map(c => `<tr><td>${esc(c.name)}</td><td class="muted small">${esc(c.key)}</td><td class="num">${fmt(c.total)}</td><td class="num">${fmt(c.wage)}</td>
+  const cats = [...db.worker_categories].sort(bySort).map(c => `<tr><td>${esc(c.name)}</td><td class="num">${fmt(c.total)}</td><td class="num">${fmt(c.wage)}</td>
     <td><button class="linkish" data-action="edit-category" data-id="${esc(c.key)}">bearbeiten</button></td></tr>`).join('');
-  const types = [...db.building_types].sort(bySort).map(t => `<tr><td>${esc(t.name)}</td><td class="muted small">${esc(t.key)}</td>
-    <td>${(t.levels || []).map((l, i) => `${i}: ${esc(l.name)}`).join(' · ')}</td>
-    <td><button class="linkish" data-action="edit-type" data-id="${esc(t.key)}">bearbeiten</button></td></tr>`).join('');
   return `<div class="grid two">
     <section class="card"><div class="card-head"><h2>Ressourcen</h2><button class="btn" data-action="new-resource">Neu</button></div>
-      <table><thead><tr><th>Name</th><th>Schlüssel</th><th>Einheit</th><th class="num">Bestand</th><th></th></tr></thead><tbody>${res}</tbody></table>
+      <table><thead><tr><th>Name</th><th>Einheit</th><th class="num">Bestand</th><th></th></tr></thead><tbody>${res}</tbody></table>
       <p class="hint">Bestände ändern sich über Buchungen (Übersicht), damit alles im Quartalsbericht auftaucht.</p></section>
     <section class="card"><div class="card-head"><h2>Arbeitskräfte-Bereiche</h2><button class="btn" data-action="new-category">Neu</button></div>
-      <table><thead><tr><th>Bereich</th><th>Schlüssel</th><th class="num">Anzahl</th><th class="num">Lohn/Qu.</th><th></th></tr></thead><tbody>${cats}</tbody></table>
-      <p class="hint">Lohn = Dukaten je Arbeitskraft und Quartal (0 = keine Lohnkosten). Anzahl ändern über „Personal ändern“.</p></section>
-    <section class="card span"><div class="card-head"><h2>Gebäudearten & Ausbaustufen</h2><button class="btn" data-action="new-type">Neue Gebäudeart</button></div>
-      <table><thead><tr><th>Gebäudeart</th><th>Schlüssel</th><th>Stufen</th><th></th></tr></thead><tbody>${types}</tbody></table></section>
+      <table><thead><tr><th>Bereich</th><th class="num">Anzahl</th><th class="num">Lohn/Qu.</th><th></th></tr></thead><tbody>${cats}</tbody></table>
+      <p class="hint">Lohn = Dukaten je Arbeitskraft und Quartal (0 = keine Lohnkosten). Die Anzahl änderst du über „Personal ändern“.</p></section>
     <section class="card"><h2>Spiel</h2>
       <dl class="kv"><dt>Titel</dt><dd>${esc(g.title)}</dd><dt>Aktuell</dt><dd>${qLabel(g.year, g.quarter)}</dd></dl>
       <div class="actions"><button class="btn" data-action="edit-game">Titel / Datum ändern</button>
@@ -542,6 +597,30 @@ async function changeResources(delta) {
     rows.push({ ...r, amount: Number(r.amount) + Number(v) });
   }
   await put('resources', rows);
+}
+
+/* Formularfelder für die Einteilung eines Bautrupps */
+function crewFields(b, left, free) {
+  const rows = Object.entries(left).filter(([, v]) => v > 0).map(([k, v]) => {
+    const avail = Math.max(0, free[k] ?? 0);
+    const def = Math.min(v, avail, b.assigned?.[k] ?? Infinity);
+    return `<tr><td>${esc(catName(k))}</td><td class="num">${fmt(v)}</td><td class="num">${fmt(avail)}</td>
+      <td style="width:7rem"><input name="a_${esc(k)}" type="number" min="0" max="${Math.min(v, avail)}" value="${def === Infinity ? Math.min(v, avail) : def}"></td></tr>`;
+  }).join('');
+  return `<table class="inline-table"><thead><tr><th>Bereich</th><th class="num">Noch offen</th><th class="num">Frei</th><th>Einteilen</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="hint">Eingeteilte Arbeiter sind bis zum Quartalsende gebunden. Was nicht geschafft wird, bleibt für das nächste Quartal offen – die Einteilung wird dann übernommen.</p>`;
+}
+function readCrew(f, left, free) {
+  const out = {};
+  for (const [k, v] of Object.entries(left)) {
+    if (!(v > 0)) continue;
+    const n = Math.floor(num(f, 'a_' + k, 0));
+    if (n < 0 || isNaN(n)) throw new Error(`Ungültige Zahl bei ${catName(k)}.`);
+    if (n > Math.max(0, free[k] ?? 0)) throw new Error(`Bei ${catName(k)} sind nur ${Math.max(0, free[k] ?? 0)} frei.`);
+    if (n > v) throw new Error(`Bei ${catName(k)} sind nur noch ${v} nötig.`);
+    if (n) out[k] = n;
+  }
+  return out;
 }
 
 const actions = {
@@ -585,7 +664,7 @@ const actions = {
       <label>Kosten in Dukaten (optional)</label><input name="cost" inputmode="decimal" placeholder="0">
       <label>Notiz</label><input name="text" placeholder="z. B. Hilfsarbeiter zu Zimmerleuten ausgebildet">`, {
       submitLabel: 'Übernehmen',
-      onOpen: f => { const upd = () => f.querySelector('[data-to]').hidden = f.elements.mode.value !== 'move'; f.elements.mode.onchange = upd; f.elements.from.value = 'hilfs'; upd(); },
+      onOpen: f => { const upd = () => f.querySelector('[data-to]').hidden = f.elements.mode.value !== 'move'; f.elements.mode.onchange = upd; if (cats.some(c => c.key === 'hilfs')) f.elements.from.value = 'hilfs'; upd(); },
       onSubmit: async f => {
         const mode = val(f, 'mode'), from = val(f, 'from'), to = val(f, 'to'), n = Math.floor(num(f, 'n')), cost = num(f, 'cost', 0);
         if (!(n > 0)) throw new Error('Anzahl muss größer als 0 sein.');
@@ -608,7 +687,8 @@ const actions = {
 
   async 'end-quarter'() {
     const g = game();
-    if (!confirm(`${qLabel(g.year, g.quarter)} wirklich abschließen?\n\nAufträge werden ausgeführt, Betriebe produzieren, Baustellen schreiten voran und der Quartalsbericht wird erstellt.`)) return;
+    const idle = db.buildings.filter(b => b.status === 'im_bau' && isEmptyMap(b.assigned)).map(b => b.name);
+    if (!confirm(`${qLabel(g.year, g.quarter)} wirklich abschließen?\n\nAufträge werden ausgeführt, Betriebe produzieren, Waren werden verkauft, Bautrupps arbeiten und der Quartalsbericht wird erstellt.${idle.length ? `\n\nAchtung, ohne Bautrupp: ${idle.join(', ')}` : ''}`)) return;
     await endQuarter();
   },
 
@@ -618,27 +698,34 @@ const actions = {
     const R = amounts();
     if (!affordable(R, nl.cost)) return toast('Es fehlen: ' + missing(R, nl.cost), true);
     const free = allocation(b.id).free;
-    const short = Object.entries(nl.build_workers || {}).filter(([k, n]) => (free[k] ?? 0) < n);
-    if (short.length) return toast('Nicht genug freie Arbeitskräfte: ' + short.map(([k, n]) => `${n - (free[k] ?? 0)} ${catName(k)}`).join(', '), true);
-    modal(`${b.level === 0 ? 'Wiederaufbau' : 'Ausbau'}: ${b.name}`, `
+    const left = clean(nl.work);
+    modal(`${b.level === 0 ? 'Bau' : 'Ausbau'}: ${b.name}`, `
       <p>Ziel: <strong>${esc(nl.name)}</strong> (Stufe ${b.level + 1})</p>
-      <dl class="kv"><dt>Kosten (sofort)</dt><dd>${mapText(nl.cost)}</dd><dt>Bautrupp</dt><dd>${mapText(nl.build_workers, catName)}</dd>
-      <dt>Dauer</dt><dd>${nl.quarters || 1} Quartal(e) – fertig zum Abschluss von ${qLabel(...futureQ(game(), (nl.quarters || 1) - 1))}</dd></dl>
+      <dl class="kv"><dt>Kosten (sofort)</dt><dd>${mapText(nl.cost)}</dd><dt>Benötigte Arbeiter</dt><dd>${mapText(nl.work, catName)}</dd></dl>
+      ${isEmptyMap(left) ? '<p class="small">Keine Arbeiter nötig – wird zum Quartalsende fertig.</p>' : `<h3>Bautrupp für dieses Quartal</h3>${crewFields({}, left, free)}`}
       ${b.level >= 1 ? '<p class="small muted">Während des Ausbaus ruht der Betrieb.</p>' : ''}`, {
-      submitLabel: 'Bau beginnen', onSubmit: async () => {
+      submitLabel: 'Bau beginnen', onSubmit: async f => {
+        const assigned = readCrew(f, left, free);
         await changeResources(scale(nl.cost, -1));
-        await put('buildings', { ...b, status: 'im_bau', target_level: b.level + 1, progress: 0 });
+        await put('buildings', { ...b, status: 'im_bau', target_level: b.level + 1, work_left: left, assigned });
         await addJournal('bau', `Baubeginn: ${b.name} → ${nl.name}`, { resources: scale(nl.cost, -1) });
         toast('Bau begonnen.');
       } });
   },
 
+  assign(id) {
+    const b = db.buildings.find(x => x.id === id);
+    const free = allocation(b.id).free;
+    modal(`Bautrupp: ${b.name}`, crewFields(b, b.work_left, free), {
+      onSubmit: async f => { await put('buildings', { ...b, assigned: readCrew(f, b.work_left, free) }); } });
+  },
+
   async 'cancel-build'(id) {
     const b = db.buildings.find(x => x.id === id), tl = levelOf(b, b.target_level);
-    if (!confirm(`Bau an „${b.name}“ abbrechen?\nDie Hälfte der Baukosten wird zurückerstattet (abgerundet).`)) return;
+    if (!confirm(`Bau an „${b.name}“ abbrechen?\nDie Hälfte der Baukosten wird zurückerstattet (abgerundet), die geleistete Arbeit ist verloren.`)) return;
     const refund = Object.fromEntries(Object.entries(tl?.cost || {}).map(([k, v]) => [k, Math.floor(v / 2)]));
     await changeResources(refund);
-    await put('buildings', { ...b, status: 'normal', target_level: null, progress: 0 });
+    await put('buildings', { ...b, status: 'normal', target_level: null, work_left: {}, assigned: {} });
     await addJournal('bau', `Bau abgebrochen: ${b.name}`, { resources: refund });
     render();
   },
@@ -654,26 +741,29 @@ const actions = {
   'edit-building'(id) { buildingForm(db.buildings.find(x => x.id === id)); },
 
   order(id) {
-    const s = db.services.find(x => x.id === id), g = game();
-    const already = db.orders.filter(o => o.service_id === id && o.year === g.year && o.quarter === g.quarter && o.status === 'geplant').reduce((a, o) => a + o.quantity, 0);
-    const left = s.max_per_quarter ? s.max_per_quarter - already : null;
-    modal(`Auftrag: ${s.name}`, `<p class="muted">${esc(s.provider)} · je Einheit ${mapText(s.input)} → ${mapText(s.output)}</p>
+    const s = db.services.find(x => x.id === id), g = game(), sale = s.kind === 'verkauf';
+    const left = s.max_per_quarter ? s.max_per_quarter - plannedQty(s.id) : null;
+    const [res] = Object.keys(s.input || {});
+    modal(`${sale ? 'Verkauf' : 'Auftrag'}: ${s.name}`, `<p class="muted">${esc(s.provider)} · je Einheit ${mapText(s.input)} → ${mapText(s.output)}</p>
       <label>Menge</label><input name="q" type="number" min="1" ${left != null ? `max="${left}"` : ''} value="1">
       ${left != null ? `<p class="hint">Noch ${fmt(left)} in diesem Quartal möglich.</p>` : ''}
+      ${sale ? `<p class="hint">Aktueller Vorrat: ${fmt(amounts()[res])} ${esc(resName(res))}. Was die Betriebe in diesem Quartal noch produzieren, kann mitverkauft werden.</p>` : ''}
       <p class="small" data-sum></p>`, {
-      submitLabel: 'Auftrag erteilen',
+      submitLabel: sale ? 'Verkauf einplanen' : 'Auftrag erteilen',
       onOpen: f => { const upd = () => { const q = Math.max(0, num(f, 'q')); f.querySelector('[data-sum]').textContent = `Gesamt: ${mapText(scale(s.input, q))} → ${mapText(scale(s.output, q))}`; }; f.elements.q.oninput = upd; upd(); },
       onSubmit: async f => {
         const q = Math.floor(num(f, 'q'));
         if (!(q > 0)) throw new Error('Menge muss größer als 0 sein.');
         if (left != null && q > left) throw new Error(`Höchstens ${left} möglich.`);
         await put('orders', { id: uid(), year: g.year, quarter: g.quarter, service_id: s.id, quantity: q, status: 'geplant', note: '', created_at: new Date().toISOString() });
-        toast('Auftrag erteilt – wird zum Quartalsende ausgeführt.');
+        toast(sale ? 'Verkauf eingeplant – wird zum Quartalsende abgewickelt.' : 'Auftrag erteilt – wird zum Quartalsende ausgeführt.');
       } });
   },
   async 'cancel-order'(id) { await del('orders', id); render(); },
   'new-service'() { serviceForm(null); },
   'edit-service'(id) { serviceForm(db.services.find(x => x.id === id)); },
+  'new-sale'() { saleForm(null); },
+  'edit-sale'(id) { saleForm(db.services.find(x => x.id === id)); },
 
   'open-report'(id) { openReportId = id; render(); },
 
@@ -681,16 +771,14 @@ const actions = {
   'edit-resource'(k) { resourceForm(db.resources.find(x => x.key === k)); },
   'new-category'() { categoryForm(null); },
   'edit-category'(k) { categoryForm(db.worker_categories.find(x => x.key === k)); },
-  'new-type'() { typeForm(null); },
-  'edit-type'(k) { typeForm(db.building_types.find(x => x.key === k)); },
 
   'edit-game'() {
     const g = game();
     modal('Spiel', `<label>Titel</label><input name="title" value="${esc(g.title)}">
       <div class="form-row"><div><label>Jahr (BF)</label><input name="year" type="number" value="${g.year}"></div>
-      <div><label>Quartal</label><select name="quarter">${[1, 2, 3, 4].map(q => `<option ${q === g.quarter ? 'selected' : ''}>${q}</option>`).join('')}</select></div></div>
+      <div><label>Quartal</label><select name="quarter">${[1, 2, 3, 4].map(q => `<option value="${q}" ${q === g.quarter ? 'selected' : ''}>Q${q} – ${MONTHS[q - 1]}</option>`).join('')}</select></div></div>
       <p class="hint">Datum nur zur Korrektur ändern – normalerweise rückt es durch den Quartalsabschluss vor.</p>`, {
-      onSubmit: async f => { await put('game', { ...g, title: val(f, 'title') || 'Lehen Kabash', year: Math.floor(num(f, 'year', g.year)), quarter: Number(val(f, 'quarter')) }); } });
+      onSubmit: async f => { await put('game', { ...g, title: val(f, 'title') || DEFAULT_TITLE, year: Math.floor(num(f, 'year', g.year)), quarter: Number(val(f, 'quarter')) }); } });
   },
 
   async 'undo-quarter'() {
@@ -698,15 +786,14 @@ const actions = {
     if (!last?.data?.undo) return toast('Für diesen Bericht ist kein Rückgängig-Stand gespeichert.', true);
     if (!confirm(`Abschluss von ${qLabel(last.year, last.quarter)} rückgängig machen?\nAlle Änderungen seit dem Abschluss gehen verloren.`)) return;
     const u = last.data.undo;
-    // Zustand vor dem Abschluss wiederherstellen
     const after = { year: game().year, quarter: game().quarter };
     await put('resources', u.resources);
     await put('worker_categories', u.worker_categories);
     const keepIds = new Set(u.buildings.map(b => b.id));
     await del('buildings', db.buildings.filter(b => !keepIds.has(b.id)).map(b => b.id));
     await put('buildings', u.buildings);
-    await put('orders', u.orders);
     await del('orders', db.orders.filter(o => o.year === after.year && o.quarter === after.quarter).map(o => o.id));
+    await put('orders', u.orders);
     await del('journal', db.journal.filter(j => j.year === after.year && j.quarter === after.quarter).map(j => j.id));
     await put('game', u.game);
     await del('reports', last.id);
@@ -725,8 +812,9 @@ const actions = {
         const file = f.elements.file.files[0]; if (!file) throw new Error('Bitte eine Datei wählen.');
         const data = JSON.parse(await file.text());
         if (!data.game?.length || !data.resources) throw new Error('Das sieht nicht nach einer Kabash-Sicherung aus.');
-        const clean = Object.fromEntries(TABLES.map(t => [t, data[t] || []]));
-        await store.replaceAll(clean); db = clean; if (store.kind === 'local') store._save();
+        const fresh = normalize(Object.fromEntries(TABLES.map(t => [t, data[t] || []])));
+        fresh.buildings.forEach(b => { delete b.type_key; delete b.progress; });
+        db = fresh; await store.replaceAll(fresh);
         toast('Sicherung eingespielt.');
       } });
   },
@@ -736,43 +824,103 @@ const actions = {
   },
 };
 
-function futureQ(g, add) { let y = g.year, q = g.quarter + add; while (q > 4) { q -= 4; y++; } return [y, q]; }
+/* --- Formulare --- */
+function levelFieldset(l, i) {
+  const R = db.resources, W = db.worker_categories;
+  return `<fieldset data-level><legend data-idx></legend>
+    <label>Bezeichnung</label><input data-f="name" value="${esc(l.name)}" placeholder="${i === 0 ? 'z. B. Ruine, Nicht gebaut' : 'z. B. Kornspeicher'}">
+    <div data-build>
+      <div class="form-row"><div><label>Baukosten</label><input data-f="cost" value="${esc(mapToInput(l.cost, R))}" placeholder="Dukaten: 60, Bretter: 30"></div>
+      <div><label>Benötigte Arbeiter zum Bauen</label><input data-f="work" value="${esc(mapToInput(l.work, W))}" placeholder="Handwerk und Bauwesen: 10"></div></div>
+      <div class="form-row"><div><label>Arbeiter im Betrieb</label><input data-f="workers" value="${esc(mapToInput(l.workers, W))}" placeholder="leer = keine"></div>
+      <div><label>Verbrauch pro Quartal</label><input data-f="upkeep" value="${esc(mapToInput(l.upkeep, R))}" placeholder="leer = keiner"></div>
+      <div><label>Ertrag pro Quartal</label><input data-f="production" value="${esc(mapToInput(l.production, R))}" placeholder="leer = keiner"></div></div>
+      <p class="row" style="margin:.4rem 0 0"><button type="button" class="linkish" data-remove-level>Diese Stufe entfernen</button></p>
+    </div>
+  </fieldset>`;
+}
 
-/* --- Formulare für Stammdaten --- */
 function buildingForm(b) {
-  const types = [...db.building_types].sort(bySort);
   const isNew = !b;
-  b = b || { id: uid(), type_key: types[0]?.key, name: '', level: 0, status: 'normal', target_level: null, progress: 0, paused: false, notes: '', sort: db.buildings.length + 1 };
-  const levelOpts = tk => (db.building_types.find(t => t.key === tk)?.levels || []).map((l, i) => `<option value="${i}" ${i === b.level ? 'selected' : ''}>${i}: ${esc(l.name)}</option>`).join('');
+  b = b || B('', '', 0, [L('Nicht gebaut'), L('')], { sort: (Math.max(0, ...db.buildings.map(x => x.sort || 0)) + 1) });
+  const cats = [...new Set([...CATEGORIES, ...db.buildings.map(x => x.category).filter(Boolean)])];
+  const building = b.status === 'im_bau';
   modal(isNew ? 'Gebäude hinzufügen' : `Bearbeiten: ${b.name}`, `
-    <label>Name</label><input name="name" value="${esc(b.name)}" placeholder="z. B. Mühle am Kabashbach" required>
-    <div class="form-row"><div><label>Gebäudeart</label><select name="type" ${b.status === 'im_bau' ? 'disabled' : ''}>${types.map(t => `<option value="${esc(t.key)}" ${t.key === b.type_key ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
-    <div><label>Aktueller Zustand (Stufe)</label><select name="level" ${b.status === 'im_bau' ? 'disabled' : ''}>${levelOpts(b.type_key)}</select></div>
-    <div><label>Reihenfolge</label><input name="sort" type="number" value="${b.sort ?? 0}"></div></div>
-    ${isNew ? '<p class="hint">Stufe 0 = verfallen bzw. unbebaut. Ein bereits bestehendes, (teilweise) intaktes Gebäude direkt mit der passenden Stufe anlegen.</p>' : ''}
-    ${b.status === 'im_bau' ? `<label>Bauquartale bereits erledigt</label><input name="progress" type="number" min="0" value="${b.progress}">` : ''}
-    <label>Notizen</label><textarea name="notes">${esc(b.notes || '')}</textarea>
-    ${isNew ? '' : '<p class="row"><button type="button" class="btn danger" data-del>Gebäude entfernen</button></p>'}`, {
+    <div class="form-row"><div><label>Name</label><input name="name" value="${esc(b.name)}" placeholder="z. B. Kornspeicher am Markt" required></div>
+    <div><label>Kategorie</label><input name="category" list="cat-list" value="${esc(b.category)}" placeholder="z. B. Lager"><datalist id="cat-list">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+    <div><label>Aktueller Zustand</label><select name="level" ${building ? 'disabled' : ''}></select></div></div>
+    <p class="hint">Kategorie frei wählbar – Vorschläge: ${CATEGORIES.join(', ')}. Mengen als „Name: Zahl“, mehrere mit Komma. Ressourcen: ${db.resources.map(r => esc(r.name)).join(', ')}. Arbeitsbereiche: ${db.worker_categories.map(c => esc(c.name)).join(', ')}.</p>
+    <div data-levels>${b.levels.map(levelFieldset).join('')}</div>
+    <p class="row"><button type="button" class="btn" data-add-level>Weitere Ausbaustufe</button></p>
+    <div class="form-row"><div><label>Notizen</label><input name="notes" value="${esc(b.notes || '')}"></div>
+    <div style="max-width:9rem"><label>Reihenfolge</label><input name="sort" type="number" value="${b.sort ?? 0}"></div></div>
+    ${isNew ? '' : `<p class="row"><button type="button" class="btn" data-dup>Duplizieren</button><span class="spacer"></span><button type="button" class="btn danger" data-del>Gebäude entfernen</button></p>`}`, {
+    wide: true,
     onOpen: f => {
-      f.elements.type.onchange = () => { b.level = 0; f.elements.level.innerHTML = levelOpts(f.elements.type.value); };
+      const box = f.querySelector('[data-levels]');
+      const sel = f.elements.level;
+      const refresh = () => {
+        const sets = [...box.querySelectorAll('[data-level]')];
+        const prev = sel.value === '' ? b.level : Number(sel.value);
+        sets.forEach((fs, i) => {
+          fs.querySelector('[data-idx]').textContent = i === 0 ? 'Stufe 0 – Ausgangszustand (verfallen / nicht gebaut)' : `Stufe ${i}`;
+          fs.querySelector('[data-build]').hidden = i === 0;
+        });
+        sel.innerHTML = sets.map((fs, i) => `<option value="${i}">${i}: ${esc(fs.querySelector('[data-f=name]').value || (i ? 'Stufe ' + i : 'Ausgangszustand'))}</option>`).join('');
+        sel.value = String(Math.min(prev, sets.length - 1));
+      };
+      box.addEventListener('input', e => { if (e.target.matches('[data-f=name]')) refresh(); });
+      f.querySelector('[data-add-level]').onclick = () => { box.insertAdjacentHTML('beforeend', levelFieldset(L(''), box.children.length)); refresh(); };
+      box.addEventListener('click', e => {
+        if (!e.target.matches('[data-remove-level]')) return;
+        if (box.children.length <= 2) return toast('Mindestens Ausgangszustand und eine Stufe nötig.', true);
+        e.target.closest('[data-level]').remove(); refresh();
+      });
       f.querySelector('[data-del]')?.addEventListener('click', async () => {
         if (!confirm(`„${b.name}“ endgültig entfernen?`)) return;
         await del('buildings', b.id); $('#modal').close(); render();
       });
+      f.querySelector('[data-dup]')?.addEventListener('click', () => {
+        const copy = { ...JSON.parse(JSON.stringify(b)), id: uid(), name: b.name + ' (Kopie)', level: 0, status: 'normal', target_level: null, work_left: {}, assigned: {}, paused: false, sort: (b.sort || 0) + 1 };
+        $('#modal').close(); buildingForm(null); fillCopy(copy);
+      });
+      refresh(); sel.value = String(b.level);
     },
     onSubmit: async f => {
       const name = val(f, 'name'); if (!name) throw new Error('Bitte einen Namen angeben.');
-      const row = { ...b, name, notes: val(f, 'notes'), sort: Math.floor(num(f, 'sort', 0)) };
-      if (b.status !== 'im_bau') { row.type_key = val(f, 'type'); row.level = Number(val(f, 'level')); }
-      else row.progress = Math.max(0, Math.floor(num(f, 'progress', b.progress)));
+      const levels = [...f.querySelectorAll('[data-level]')].map((fs, i) => {
+        const g = n => fs.querySelector(`[data-f="${n}"]`).value;
+        const lname = g('name').trim() || (i === 0 ? 'Nicht gebaut' : `Stufe ${i}`);
+        if (i === 0) return L(lname);
+        return L(lname, {
+          cost: parseMap(g('cost'), db.resources, `Stufe ${i}, Baukosten`),
+          work: parseMap(g('work'), db.worker_categories, `Stufe ${i}, Arbeiter zum Bauen`),
+          workers: parseMap(g('workers'), db.worker_categories, `Stufe ${i}, Arbeiter im Betrieb`),
+          upkeep: parseMap(g('upkeep'), db.resources, `Stufe ${i}, Verbrauch`),
+          production: parseMap(g('production'), db.resources, `Stufe ${i}, Ertrag`),
+        });
+      });
+      if (building && b.target_level >= levels.length) throw new Error('Die Stufe, die gerade gebaut wird, kann nicht entfernt werden.');
+      const row = { ...b, name, category: val(f, 'category'), notes: val(f, 'notes'), sort: Math.floor(num(f, 'sort', 0)), levels };
+      if (!building) row.level = Math.min(Number(val(f, 'level')), levels.length - 1);
       await put('buildings', row);
       if (isNew) await addJournal('notiz', `Gebäude erfasst: ${name}`);
     } });
 }
+/* Duplikat: neues Formular mit den Werten der Vorlage befüllen */
+function fillCopy(copy) {
+  const f = $('#modal form');
+  f.elements.name.value = copy.name; f.elements.category.value = copy.category; f.elements.notes.value = copy.notes || '';
+  f.elements.sort.value = copy.sort;
+  const box = f.querySelector('[data-levels]');
+  box.innerHTML = copy.levels.map(levelFieldset).join('');
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+  box.querySelector('[data-f=name]').dispatchEvent(new Event('input', { bubbles: true }));
+}
 
 function serviceForm(s) {
   const isNew = !s;
-  s = s || { id: uid(), provider: '', name: '', description: '', input: {}, output: {}, max_per_quarter: null, active: true, sort: db.services.length + 1 };
+  s = s || { id: uid(), kind: 'dienst', provider: '', name: '', description: '', input: {}, output: {}, max_per_quarter: null, active: true, sort: db.services.length + 1 };
   modal(isNew ? 'Dienstleistung anlegen' : `Bearbeiten: ${s.name}`, `
     <div class="form-row"><div><label>Anbieter / Gebäude</label><input name="provider" value="${esc(s.provider)}" placeholder="z. B. Sägewerk am Fluss"></div>
     <div><label>Leistung</label><input name="name" value="${esc(s.name)}" placeholder="z. B. Stämme schneiden" required></div></div>
@@ -790,9 +938,38 @@ function serviceForm(s) {
     onSubmit: async f => {
       const name = val(f, 'name'); if (!name) throw new Error('Bitte die Leistung benennen.');
       const max = val(f, 'max');
-      await put('services', { ...s, provider: val(f, 'provider'), name, description: val(f, 'description'),
+      await put('services', { ...s, kind: 'dienst', provider: val(f, 'provider'), name, description: val(f, 'description'),
         input: parseMap(val(f, 'input'), db.resources, 'Ressource'), output: parseMap(val(f, 'output'), db.resources, 'Ressource'),
         max_per_quarter: max === '' || Number(max) === 0 ? null : Math.floor(Number(max)), active: val(f, 'active') === '1', sort: Math.floor(num(f, 'sort', 0)) });
+    } });
+}
+
+function saleForm(s) {
+  const isNew = !s;
+  const goods = [...db.resources].filter(r => r.key !== 'dukaten').sort(bySort);
+  s = s || { id: uid(), kind: 'verkauf', provider: '', name: '', description: '', input: { [goods[0]?.key]: 1 }, output: { dukaten: 1 }, max_per_quarter: null, active: true, sort: 100 + db.services.length };
+  const [res] = Object.keys(s.input || {});
+  modal(isNew ? 'Abnehmer anlegen' : `Bearbeiten: ${s.name}`, `
+    <div class="form-row"><div><label>Abnehmer</label><input name="provider" value="${esc(s.provider)}" placeholder="z. B. Händler aus Ferdok" required></div>
+    <div><label>Ware</label><select name="res">${goods.map(r => `<option value="${esc(r.key)}" ${r.key === res ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div></div>
+    <div class="form-row"><div><label>Preis je Einheit (Dukaten)</label><input name="price" inputmode="decimal" value="${s.output?.dukaten ?? ''}" required></div>
+    <div><label>Höchstmenge pro Quartal</label><input name="max" type="number" min="0" value="${s.max_per_quarter ?? ''}" placeholder="leer = unbegrenzt"></div>
+    <div><label>Aktiv</label><select name="active"><option value="1" ${s.active ? 'selected' : ''}>Ja</option><option value="0" ${s.active ? '' : 'selected'}>Nein</option></select></div></div>
+    <div class="form-row"><div><label>Bezeichnung (optional)</label><input name="name" value="${esc(s.name)}" placeholder="wird sonst automatisch gesetzt"></div>
+    <div><label>Reihenfolge</label><input name="sort" type="number" value="${s.sort ?? 0}"></div></div>
+    <label>Notiz</label><input name="description" value="${esc(s.description || '')}" placeholder="z. B. kauft nur im Frühjahr">
+    <p class="hint">Preise kannst du jederzeit ändern, etwa bei Marktschwankungen. Für dieselbe Ware sind mehrere Abnehmer mit unterschiedlichen Preisen möglich.</p>
+    ${isNew ? '' : '<p class="row"><button type="button" class="btn danger" data-del>Abnehmer löschen</button></p>'}`, {
+    onOpen: f => f.querySelector('[data-del]')?.addEventListener('click', async () => {
+      if (!confirm(`„${s.name}“ löschen?`)) return; await del('services', s.id); $('#modal').close(); render();
+    }),
+    onSubmit: async f => {
+      const provider = val(f, 'provider'); if (!provider) throw new Error('Bitte den Abnehmer angeben.');
+      const price = num(f, 'price', NaN); if (!(price > 0)) throw new Error('Bitte einen Preis größer als 0 angeben.');
+      const r = val(f, 'res'), max = val(f, 'max');
+      await put('services', { ...s, kind: 'verkauf', provider, name: val(f, 'name') || `${resName(r)} verkaufen`, description: val(f, 'description'),
+        input: { [r]: 1 }, output: { dukaten: price }, max_per_quarter: max === '' || Number(max) === 0 ? null : Math.floor(Number(max)),
+        active: val(f, 'active') === '1', sort: Math.floor(num(f, 'sort', 0)) });
     } });
 }
 
@@ -828,105 +1005,40 @@ function categoryForm(c) {
     } });
 }
 
-function levelFieldset(l, i) {
-  const R = db.resources, W = db.worker_categories;
-  return `<fieldset data-level><legend>Stufe <span data-idx>${i}</span></legend>
-    <div class="form-row"><div><label>Bezeichnung</label><input data-f="name" value="${esc(l.name)}" placeholder="${i === 0 ? 'z. B. Ruine' : 'z. B. Kleine Mühle'}"></div>
-    <div data-build><label>Bauzeit (Quartale)</label><input data-f="quarters" type="number" min="1" value="${l.quarters || 1}"></div></div>
-    <div data-build><label>Baukosten</label><input data-f="cost" value="${esc(mapToInput(l.cost, R))}" placeholder="Dukaten: 50, Bretter: 10"></div>
-    <div data-build><label>Bautrupp (gebunden während des Baus)</label><input data-f="build_workers" value="${esc(mapToInput(l.build_workers, W))}" placeholder="Handwerk und Bauwesen: 2, Allgemeine Hilfsarbeiter: 3"></div>
-    <div data-build><label>Arbeitskräfte im Betrieb</label><input data-f="workers" value="${esc(mapToInput(l.workers, W))}"></div>
-    <div class="form-row" data-build><div><label>Verbrauch pro Quartal</label><input data-f="upkeep" value="${esc(mapToInput(l.upkeep, R))}"></div>
-    <div><label>Ertrag pro Quartal</label><input data-f="production" value="${esc(mapToInput(l.production, R))}"></div></div>
-    <p class="row"><button type="button" class="linkish" data-remove-level>Stufe entfernen</button></p>
-  </fieldset>`;
-}
-
-function typeForm(t) {
-  const isNew = !t;
-  t = t || { key: '', name: '', description: '', levels: [L('Unbebaut'), L('Stufe 1')], sort: db.building_types.length + 1 };
-  const used = !isNew && db.buildings.some(b => b.type_key === t.key);
-  modal(isNew ? 'Neue Gebäudeart' : `Gebäudeart: ${t.name}`, `
-    <div class="form-row"><div><label>Name</label><input name="name" value="${esc(t.name)}" required></div>
-    <div><label>Reihenfolge</label><input name="sort" type="number" value="${t.sort ?? 0}"></div></div>
-    <label>Beschreibung</label><input name="description" value="${esc(t.description || '')}">
-    <p class="hint">Mengenangaben als „Name: Zahl“, mehrere mit Komma getrennt. Ressourcen: ${db.resources.map(r => esc(r.name)).join(', ')}. Arbeitsbereiche: ${db.worker_categories.map(c => esc(c.name)).join(', ')}.</p>
-    <div data-levels>${t.levels.map(levelFieldset).join('')}</div>
-    <p class="row"><button type="button" class="btn" data-add-level>Ausbaustufe hinzufügen</button><span class="spacer"></span>
-    ${isNew ? '' : `<button type="button" class="btn danger" data-del ${used ? 'disabled title="Wird noch von Gebäuden verwendet"' : ''}>Gebäudeart löschen</button>`}</p>`, {
-    wide: true,
-    onOpen: f => {
-      const box = f.querySelector('[data-levels]');
-      const renumber = () => box.querySelectorAll('[data-level]').forEach((fs, i) => {
-        fs.querySelector('[data-idx]').textContent = i + (i === 0 ? ' (Ausgangszustand: verfallen / unbebaut)' : '');
-        fs.querySelectorAll('[data-build]').forEach(el => el.hidden = i === 0);
-      });
-      f.querySelector('[data-add-level]').onclick = () => { box.insertAdjacentHTML('beforeend', levelFieldset(L(''), box.children.length)); renumber(); };
-      box.addEventListener('click', e => {
-        if (!e.target.matches('[data-remove-level]')) return;
-        if (box.children.length <= 2) return toast('Mindestens Stufe 0 und eine Ausbaustufe nötig.', true);
-        e.target.closest('[data-level]').remove(); renumber();
-      });
-      f.querySelector('[data-del]')?.addEventListener('click', async () => {
-        if (!confirm(`Gebäudeart „${t.name}“ löschen?`)) return; await del('building_types', t.key); $('#modal').close(); render();
-      });
-      renumber();
-    },
-    onSubmit: async f => {
-      const name = val(f, 'name'); if (!name) throw new Error('Name fehlt.');
-      const key = isNew ? slug(name) : t.key;
-      if (isNew && db.building_types.some(x => x.key === key)) throw new Error('Diese Gebäudeart gibt es schon.');
-      const levels = [...f.querySelectorAll('[data-level]')].map((fs, i) => {
-        const g = n => fs.querySelector(`[data-f="${n}"]`).value;
-        const lname = g('name').trim() || (i === 0 ? 'Verfallen' : `Stufe ${i}`);
-        if (i === 0) return L(lname);
-        return L(lname, {
-          quarters: Math.max(1, Math.floor(Number(g('quarters')) || 1)),
-          cost: parseMap(g('cost'), db.resources, `Stufe ${i}, Baukosten`),
-          build_workers: parseMap(g('build_workers'), db.worker_categories, `Stufe ${i}, Bautrupp`),
-          workers: parseMap(g('workers'), db.worker_categories, `Stufe ${i}, Betrieb`),
-          upkeep: parseMap(g('upkeep'), db.resources, `Stufe ${i}, Verbrauch`),
-          production: parseMap(g('production'), db.resources, `Stufe ${i}, Ertrag`),
-        });
-      });
-      if (!isNew) {
-        const tooHigh = db.buildings.filter(b => b.type_key === key && Math.max(b.level, b.target_level ?? 0) >= levels.length);
-        if (tooHigh.length) throw new Error(`Diese Gebäude stehen schon auf einer höheren Stufe: ${tooHigh.map(b => b.name).join(', ')}`);
-      }
-      await put('building_types', { ...t, key, name, description: val(f, 'description'), sort: Math.floor(num(f, 'sort', 0)), levels });
-    } });
-}
-
 /* ---------------------------------------------------------------------
    Quartalsabschluss
+   Reihenfolge: 1 Dienstleistungen · 2 Produktion · 3 Verkäufe · 4 Löhne · 5 Bau
    --------------------------------------------------------------------- */
+function futureQ(g, add) { let y = g.year, q = g.quarter + add; while (q > 4) { q -= 4; y++; } return [y, q]; }
+
 function computeQuarterEnd(d) {
-  // arbeitet auf einer Kopie und liefert neue Zeilen + Bericht zurück
   const g = d.game[0], Y = g.year, Q = g.quarter;
   const R = Object.fromEntries(d.resources.map(r => [r.key, Number(r.amount)]));
   const rName = k => d.resources.find(r => r.key === k)?.name || k;
   const mt = m => isEmptyMap(m) ? '—' : Object.entries(m).filter(([, v]) => Number(v)).map(([k, v]) => `${fmt(v)} ${rName(k)}`).join(', ');
-  const rep = { title: g.title, orders: [], production: [], wages: [], construction: [], started: [], journal: [], warnings: [] };
+  const rep = { title: g.title, orders: [], sales: [], production: [], wages: [], construction: [], started: [], journal: [], warnings: [] };
 
-  // 1) Aufträge an Dienstleister
   const orders = d.orders.map(o => ({ ...o }));
-  for (const o of orders.filter(o => o.year === Y && o.quarter === Q && o.status === 'geplant').sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))) {
+  const mine = orders.filter(o => o.year === Y && o.quarter === Q && o.status === 'geplant').sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  const settle = (o, list) => {
     const s = d.services.find(x => x.id === o.service_id);
-    if (!s) { o.status = 'abgelehnt'; o.note = 'Dienstleistung existiert nicht mehr'; rep.orders.push({ name: '(gelöscht)', provider: '', quantity: o.quantity, ok: false, reason: o.note }); continue; }
-    const input = scale(s.input, o.quantity), output = scale(s.output, o.quantity);
-    if (affordable(R, input)) {
-      addTo(R, input, -1); addTo(R, output, 1); o.status = 'ausgeführt';
-      rep.orders.push({ name: s.name, provider: s.provider, quantity: o.quantity, ok: true, input_text: mt(input), output_text: mt(output) });
-    } else {
-      o.status = 'abgelehnt'; o.note = 'Nicht genug Mittel: es fehlen ' + Object.entries(input).filter(([k, v]) => (R[k] ?? 0) < v).map(([k, v]) => `${fmt(v - (R[k] ?? 0))} ${rName(k)}`).join(', ');
-      rep.orders.push({ name: s.name, provider: s.provider, quantity: o.quantity, ok: false, reason: o.note });
-    }
-  }
+    if (!s) { o.status = 'abgelehnt'; o.note = 'Partner existiert nicht mehr'; list.push({ name: '(gelöscht)', provider: '', quantity: o.quantity, done: 0, ok: false, reason: o.note }); return; }
+    const n = Math.min(o.quantity, maxUnits(R, s.input));
+    const input = scale(s.input, n), output = scale(s.output, n);
+    addTo(R, input, -1); addTo(R, output, 1);
+    const sale = s.kind === 'verkauf';
+    const entry = { name: s.name, provider: s.provider, quantity: o.quantity, done: n, ok: n === o.quantity, input_text: mt(input), output_text: mt(output) };
+    if (n < o.quantity) entry.reason = sale ? `nur ${fmt(n)} vorrätig` : (n ? `Mittel reichten nur für ${fmt(n)}` : `nicht genug Mittel (es fehlen ${Object.entries(s.input).filter(([k, v]) => (R[k] ?? 0) < v).map(([k]) => rName(k)).join(', ')})`);
+    o.status = n ? 'ausgeführt' : 'abgelehnt'; o.note = entry.reason || '';
+    list.push(entry);
+  };
+
+  // 1) Dienstleistungen & Einkauf
+  for (const o of mine) if (d.services.find(x => x.id === o.service_id)?.kind !== 'verkauf') settle(o, rep.orders);
 
   // 2) Betriebe produzieren
   const al = allocation();
-  const sorted = [...d.buildings].sort(bySort);
-  for (const b of sorted) {
+  for (const b of [...d.buildings].sort(bySort)) {
     const inf = al.info[b.id]; if (!inf || inf.role !== 'betrieb') continue;
     const lv = levelOf(b, b.level) || {};
     if (isEmptyMap(lv.production) && isEmptyMap(lv.upkeep)) continue;
@@ -940,34 +1052,47 @@ function computeQuarterEnd(d) {
     rep.production.push(entry);
   }
 
-  // 3) Löhne
+  // 3) Verkäufe
+  for (const o of mine) if (d.services.find(x => x.id === o.service_id)?.kind === 'verkauf') settle(o, rep.sales);
+
+  // 4) Löhne
   for (const c of [...d.worker_categories].sort(bySort)) {
     const amount = Number(c.wage) * Number(c.total);
     if (amount > 0) { R.dukaten = (R.dukaten ?? 0) - amount; rep.wages.push({ name: c.name, amount }); }
   }
   if ((R.dukaten ?? 0) < 0) rep.warnings.push('Die Schatzkammer ist im Minus!');
 
-  // 4) Baustellen
-  const buildings = d.buildings.map(b => ({ ...b }));
+  // 5) Bautrupps arbeiten
+  const cName = k => d.worker_categories.find(c => c.key === k)?.name || k;
+  const ct = m => isEmptyMap(m) ? 'nichts' : Object.entries(m).filter(([, v]) => Number(v)).map(([k, v]) => `${fmt(v)} ${cName(k)}`).join(', ');
+  const buildings = d.buildings.map(b => ({ ...b, work_left: { ...b.work_left }, assigned: { ...b.assigned } }));
   for (const b of buildings.filter(b => b.status === 'im_bau').sort(bySort)) {
-    const tl = levelOf(b, b.target_level) || {}; const q = tl.quarters || 1;
-    b.progress += 1;
-    if (b.progress >= q) {
+    const tl = levelOf(b, b.target_level) || {};
+    const worked = {};
+    for (const [k, a] of Object.entries(b.assigned)) {
+      const done = Math.min(Number(a), Number(b.work_left[k] || 0));
+      if (done > 0) { worked[k] = done; b.work_left[k] -= done; }
+    }
+    b.work_left = clean(b.work_left);
+    if (isEmptyMap(b.work_left)) {
       rep.construction.push({ name: b.name, done: true, level_name: tl.name || 'Stufe ' + b.target_level });
-      Object.assign(b, { level: b.target_level, status: 'normal', target_level: null, progress: 0 });
-    } else rep.construction.push({ name: b.name, done: false, level_name: tl.name || '', progress: b.progress, quarters: q });
+      Object.assign(b, { level: b.target_level, status: 'normal', target_level: null, work_left: {}, assigned: {} });
+    } else {
+      // Bautrupp bleibt, aber nie mehr als noch nötig
+      b.assigned = clean(Object.fromEntries(Object.entries(b.assigned).map(([k, a]) => [k, Math.min(a, b.work_left[k] || 0)])));
+      rep.construction.push({ name: b.name, done: false, idle: isEmptyMap(worked), level_name: tl.name || '', worked_text: ct(worked), left_text: ct(b.work_left) });
+    }
   }
 
-  // 5) Journal & Bestände
+  // 6) Journal, Bestände, Bericht
   rep.journal = d.journal.filter(j => j.year === Y && j.quarter === Q).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
-    .map(j => ({ kind: j.kind, text: j.text, changes_text: isEmptyMap(j.changes?.resources) && isEmptyMap(j.changes?.workers) ? '' : changesText(j.changes).replace(/&amp;/g, '&') }));
+    .map(j => ({ kind: j.kind, text: j.text, changes_text: changesText(j.changes) }));
   rep.started = d.journal.filter(j => j.year === Y && j.quarter === Q && j.kind === 'bau' && j.text.startsWith('Baubeginn')).map(j => j.text.replace('Baubeginn: ', ''));
   rep.start = g.start_snapshot && g.start_snapshot.resources ? g.start_snapshot : snapshotOf(d);
   const resources = d.resources.map(r => ({ ...r, amount: Math.round(R[r.key] * 100) / 100 }));
   rep.end = { resources: Object.fromEntries(resources.map(r => [r.key, r.amount])), workers: Object.fromEntries(d.worker_categories.map(c => [c.key, c.total])) };
   rep.bound = al.bound;
   rep.names = { resources: Object.fromEntries(d.resources.map(r => [r.key, r.name])), workers: Object.fromEntries(d.worker_categories.map(c => [c.key, c.name])) };
-  // Stand vor dem Abschluss für „Rückgängig“
   rep.undo = JSON.parse(JSON.stringify({ game: g, resources: d.resources, worker_categories: d.worker_categories, buildings: d.buildings, orders: d.orders.filter(o => o.year === Y && o.quarter === Q) }));
 
   const [ny, nq] = futureQ(g, 1);
@@ -994,16 +1119,16 @@ async function endQuarter() {
    Start
    --------------------------------------------------------------------- */
 async function reload() {
-  db = await store.loadAll();
-  if (!db) {
-    if (store.kind === 'local') { db = seedData(); store._save(); }
-    else if (session) { const fresh = seedData(); await store.replaceAll(fresh); db = fresh; toast('Startdaten angelegt.'); }
-    else { $('#main').innerHTML = `<div class="card"><h2>Noch keine Daten</h2><p>Die Datenbank ist leer. Bitte anmelden – beim ersten Anmelden werden die Startdaten angelegt.</p></div>`; renderHeaderMinimal(); return; }
+  const loaded = await store.loadAll();
+  if (loaded) db = normalize(loaded);
+  else if (store.kind === 'local') { db = seedData(); store._save(); }
+  else if (session) { const fresh = seedData(); await store.replaceAll(fresh); db = fresh; toast('Startdaten angelegt.'); }
+  else {
+    $('#main').innerHTML = `<div class="card"><h2>Noch keine Daten</h2><p>Die Datenbank ist leer. Bitte anmelden – beim ersten Anmelden werden die Startdaten angelegt.</p></div>`;
+    $('#session').innerHTML = `<span class="mode">Nur Ansicht</span><button class="btn" data-action="login">Anmelden</button>`;
+    return;
   }
   render();
-}
-function renderHeaderMinimal() {
-  $('#session').innerHTML = `<span class="mode">Nur Ansicht</span><button class="btn" data-action="login">Anmelden</button>`;
 }
 
 document.addEventListener('click', async e => {

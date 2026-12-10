@@ -1,11 +1,13 @@
 -- =====================================================================
---  Lehen Kabash – Datenbankschema für Supabase
+--  Chroniken von Kabash – Datenbankschema für Supabase
 --  Im Supabase-Dashboard: SQL Editor → New query → alles einfügen → Run
+--  Das Skript kann gefahrlos mehrfach ausgeführt werden (auch über einer
+--  älteren Version – fehlende Spalten werden ergänzt).
 -- =====================================================================
 
 create table if not exists game (
   id              int primary key default 1,
-  title           text not null default 'Lehen Kabash',
+  title           text not null default 'Chroniken von Kabash',
   year            int  not null default 1020,
   quarter         int  not null default 1 check (quarter between 1 and 4),
   start_snapshot  jsonb not null default '{}'::jsonb,   -- Bestände zu Quartalsbeginn
@@ -28,23 +30,17 @@ create table if not exists worker_categories (
   sort   int not null default 0
 );
 
-create table if not exists building_types (
-  key          text primary key,
-  name         text not null,
-  description  text default '',
-  levels       jsonb not null default '[]'::jsonb,  -- Ausbaustufen, Index 0 = verfallen/unbebaut
-  sort         int not null default 0
-);
-
 create table if not exists buildings (
   id            uuid primary key default gen_random_uuid(),
-  type_key      text not null,
   name          text not null,
+  category      text not null default '',             -- z. B. Lager, Produktion, Prestige
+  levels        jsonb not null default '[]'::jsonb,   -- Ausbaustufen, Index 0 = verfallen / nicht gebaut
   level         int  not null default 0,
-  status        text not null default 'normal',   -- 'normal' | 'im_bau'
+  status        text not null default 'normal',       -- 'normal' | 'im_bau'
   target_level  int,
-  progress      int  not null default 0,          -- abgeschlossene Bauquartale
-  paused        boolean not null default false,   -- stillgelegt
+  work_left     jsonb not null default '{}'::jsonb,   -- noch offene Arbeiter je Bereich
+  assigned      jsonb not null default '{}'::jsonb,   -- eingeteilter Bautrupp
+  paused        boolean not null default false,       -- stillgelegt
   notes         text default '',
   sort          int not null default 0,
   created_at    timestamptz not null default now()
@@ -52,6 +48,7 @@ create table if not exists buildings (
 
 create table if not exists services (
   id               uuid primary key default gen_random_uuid(),
+  kind             text not null default 'dienst',      -- 'dienst' | 'verkauf'
   provider         text default '',
   name             text not null,
   description      text default '',
@@ -92,6 +89,22 @@ create table if not exists reports (
   unique (year, quarter)
 );
 
+
+-- ---------------------------------------------------------------------
+--  Ergänzungen für ältere Versionen dieses Schemas
+-- ---------------------------------------------------------------------
+alter table buildings add column if not exists category  text  not null default '';
+alter table buildings add column if not exists levels    jsonb not null default '[]'::jsonb;
+alter table buildings add column if not exists work_left jsonb not null default '{}'::jsonb;
+alter table buildings add column if not exists assigned  jsonb not null default '{}'::jsonb;
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_name = 'buildings' and column_name = 'type_key') then
+    alter table buildings alter column type_key drop not null;
+  end if;
+end $$;
+alter table services add column if not exists kind text not null default 'dienst';
+alter table game alter column title set default 'Chroniken von Kabash';
+
 -- ---------------------------------------------------------------------
 --  Zugriffsrechte (Row Level Security)
 --  • Lesen: jede*r mit dem Link (praktisch zum Teilen mit der Gruppe)
@@ -106,7 +119,7 @@ create table if not exists reports (
 do $$
 declare t text;
 begin
-  foreach t in array array['game','resources','worker_categories','building_types',
+  foreach t in array array['game','resources','worker_categories',
                            'buildings','services','orders','journal','reports']
   loop
     execute format('alter table %I enable row level security', t);
@@ -118,7 +131,7 @@ begin
 end $$;
 
 grant usage on schema public to anon, authenticated;
-grant select on game, resources, worker_categories, building_types, buildings,
+grant select on game, resources, worker_categories, buildings,
                 services, orders, journal, reports to anon, authenticated;
-grant insert, update, delete on game, resources, worker_categories, building_types, buildings,
+grant insert, update, delete on game, resources, worker_categories, buildings,
                 services, orders, journal, reports to authenticated;
