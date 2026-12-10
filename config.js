@@ -4,6 +4,6 @@
 //   supabaseUrl     = "Project URL"
 //   supabaseAnonKey = "anon public" bzw. "publishable" Key (NICHT den service_role/secret Key!)
 window.KABASH_CONFIG = {
-  supabaseUrl: "",
-  supabaseAnonKey: ""
+  supabaseUrl: "https://gpilfwaqvzsgmpmtfxbz.supabase.co",
+  supabaseAnonKey: "sb_publishable_TiF50Q5_S2Gr-QfUQdn-gw_KhRSyPby"
 };
