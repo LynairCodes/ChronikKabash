@@ -1,0 +1,52 @@
+# Hält das kostenlose Supabase-Projekt wach.
+# Läuft am 1., 6., 11., 16., 21., 26. und 31. jedes Monats um 06:17 Uhr (UTC),
+# also spätestens alle 5 Tage. Supabase pausiert erst nach etwa 7 Tagen ohne Aktivität.
+name: Supabase wach halten
+
+on:
+  schedule:
+    - cron: "17 6 */5 * *"
+  workflow_dispatch: {}   # erlaubt einen manuellen Testlauf unter "Actions"
+
+permissions:
+  actions: write          # damit sich der Workflow selbst aktiv halten kann
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Supabase-Zugangsdaten aus config.js lesen
+        id: cfg
+        run: |
+          node -e '
+            global.window = {};
+            require("./config.js");
+            const c = window.KABASH_CONFIG || {};
+            if (!c.supabaseUrl || !c.supabaseAnonKey) { console.error("config.js enthält keine Supabase-Daten."); process.exit(1); }
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT,
+              `url=${c.supabaseUrl.replace(/\/+$/, "")}\nkey=${c.supabaseAnonKey}\n`);
+          '
+
+      - name: Datenbank abfragen
+        run: |
+          for versuch in 1 2 3; do
+            status=$(curl -s -o antwort.txt -w "%{http_code}" \
+              "${{ steps.cfg.outputs.url }}/rest/v1/game?select=year,quarter&limit=1" \
+              -H "apikey: ${{ steps.cfg.outputs.key }}" \
+              -H "Authorization: Bearer ${{ steps.cfg.outputs.key }}")
+            echo "Versuch $versuch: HTTP $status – $(cat antwort.txt)"
+            if [ "$status" = "200" ]; then exit 0; fi
+            sleep 30
+          done
+          echo "::error::Supabase hat nicht geantwortet. Ist das Projekt pausiert? Im Supabase-Dashboard wieder starten."
+          exit 1
+
+      - name: Diesen Workflow aktiv halten
+        # GitHub schaltet zeitgesteuerte Workflows in öffentlichen Repos nach 60 Tagen
+        # ohne Commits ab. Das erneute Aktivieren über die API setzt diese Frist zurück.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keepalive.yml/enable"
