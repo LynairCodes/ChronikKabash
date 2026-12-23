@@ -16,6 +16,17 @@ Eine Website zur Verwaltung meines Lehens als rundenbasiertes Aufbauspiel. Eine 
 - **Einwohner**: Unter jedem Bereich steht, wo die Leute eingesetzt sind, z. B. „25 Winterweizen“.
 - **Bedienung**: Die Seite folgt automatisch dem hellen oder dunklen Modus von Windows bzw. dem Browser. Mit dem runden Knopf oben rechts lässt sie sich auch fest auf Hell oder Dunkel stellen. Oben rechts steht immer der Stand der Schatzkammer. Der aktuelle Reiter steht in der Adresszeile (z. B. `#handel`), sodass Neuladen, Lesezeichen und der Zurück-Knopf funktionieren. In den Tabellen für Handel, Erträge und Einwohner speichert die Eingabetaste. Vor dem Quartalsabschluss zeigt die Übersicht eine kurze Checkliste.
 
+## Aufbau der Seite
+
+| Bereich | Wofür |
+|---|---|
+| **Übersicht** | Lagebild: Schatzkammer, Quartalsergebnis, Einwohner, Gebäude, Lager und was noch ansteht |
+| **Quartal** | Der geführte Ablauf in fünf Schritten (siehe unten) |
+| **Gebäude** | Katalog mit Bildern und Texten, filterbar nach In Betrieb, Ruinen, Baupläne, Im Bau |
+| **Figuren** | Helden mit Heldenblatt, NPCs nach Gruppen |
+| **Chronik** | Journal des laufenden Quartals und alle Quartalsberichte |
+| ⚙ **Verwaltung** | Güter, Bereiche der Einwohner, Spielstand, Sicherung |
+
 Ohne Supabase läuft die Seite im **Demo-Modus**. Dann liegen die Daten nur im eigenen Browser. Zum Ausprobieren reicht es, `index.html` zu öffnen.
 
 ---
@@ -69,18 +80,15 @@ GitHub schaltet zeitgesteuerte Workflows in öffentlichen Repositories normalerw
 
 ## Ablauf eines Quartals
 
-1. Einwohner zuordnen und Ereignisse wie Zuzug verbuchen (**Einwohner**).
-1. Erträge prüfen und bei Bedarf anpassen (**Gebäude → Erträge**).
-2. Bauprojekte beginnen und Bautrupps einteilen (**Gebäude**). Die Kosten werden sofort abgezogen.
-3. Ein- und Verkäufe einplanen (**Handel**).
-4. Ereignisse vom Spieltisch verbuchen: Steuern, Geschenke, Unglücke (**Übersicht → Buchung / Ereignis**).
-5. **Quartal abschließen**. Die Schritte laufen in dieser Reihenfolge:
-   1. Aufträge an Dienstleister ausführen
-   2. Betriebe produzieren lassen (nur wenn sie voll besetzt sind und ihr Verbrauch gedeckt ist)
-   3. Waren verkaufen (reicht der Vorrat nicht, wird nur so viel verkauft wie vorhanden)
-   4. Löhne zahlen
-   5. Bautrupps arbeiten lassen
-   6. Bericht erstellen, danach beginnt das nächste Quartal
+Unter **Quartal** gehst du fünf Schritte durch. Oben steht bei jedem Schritt, wie es gerade aussieht, und unten geht es mit „Weiter“ zum nächsten.
+
+1. **Bauen**: Reparaturen und Neubauten beginnen, Bautrupps einteilen.
+2. **Einwohner**: Leute den Gebäuden zuordnen, Zuzug oder Verluste verbuchen.
+3. **Erträge**: Standarderträge prüfen und bei guter oder schlechter Ernte anpassen.
+4. **Handel**: Ein- und Verkäufe sowie Dienstleistungen einplanen.
+5. **Abschluss**: Checkliste und Kassenbuch prüfen, dann abschließen. Danach wird gehandelt, produziert, verkauft, verbucht und gebaut, und der Bericht erscheint in der **Chronik**.
+
+Ereignisse vom Spieltisch (Steuern, Geschenke, Unglücke, Zuzug) verbuchst du jederzeit mit **„+ Ereignis“**.
 
 Die Quartale folgen dem aventurischen Kalender: Q1 = Praios, Rondra, Efferd · Q2 = Travia, Boron, Hesinde · Q3 = Firun, Tsa, Phex · Q4 = Peraine, Ingerimm, Rahja.
 

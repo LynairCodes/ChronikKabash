@@ -512,24 +512,41 @@ function cycleTheme() {
   renderThemeBtn(); toast(`Darstellung: ${THEMES[next][1]}`);
 }
 
-/* Reiter in der Adresszeile merken (#gebaeude …), damit Neuladen und Zurück funktionieren */
-const SLUGS = { overview: 'uebersicht', buildings: 'gebaeude', people: 'einwohner', trade: 'handel', finance: 'finanzen', heroes: 'helden', npcs: 'npcs', reports: 'berichte', admin: 'verwaltung' };
-const tabFromHash = () => Object.keys(SLUGS).find(k => SLUGS[k] === location.hash.slice(1)) || 'overview';
-function goTab(tab) {
+/* Seiten und Quartalsschritte in der Adresszeile merken (#quartal/handel …),
+   damit Neuladen, Lesezeichen und der Zurück-Knopf funktionieren */
+const SLUGS = { overview: 'uebersicht', quarter: 'quartal', buildings: 'gebaeude', figures: 'figuren', chronicle: 'chronik', admin: 'verwaltung' };
+const STEP_SLUGS = { build: 'bauen', people: 'einwohner', yields: 'ertraege', trade: 'handel', close: 'abschluss' };
+const OLD_SLUGS = { einwohner: ['quarter', 'people'], handel: ['quarter', 'trade'], finanzen: ['quarter', 'close'], helden: ['figures'], npcs: ['figures'], berichte: ['chronicle'] };
+let currentStep = 'build';
+function routeFromHash() {
+  const [a, b] = location.hash.slice(1).split('/');
+  if (OLD_SLUGS[a]) return OLD_SLUGS[a];
+  const tab = Object.keys(SLUGS).find(k => SLUGS[k] === a) || 'overview';
+  const step = Object.keys(STEP_SLUGS).find(k => STEP_SLUGS[k] === b);
+  return [tab, step];
+}
+const tabFromHash = () => routeFromHash()[0];
+const hashFor = (tab, step) => '#' + SLUGS[tab] + (tab === 'quarter' ? '/' + STEP_SLUGS[step || currentStep] : '');
+function goTab(tab, step) {
+  if (tab === 'quarter' && step) currentStep = step;
   currentTab = tab;
-  if (location.hash.slice(1) !== SLUGS[tab]) history.pushState(null, '', '#' + SLUGS[tab]);
+  const h = hashFor(tab);
+  if (location.hash !== h) history.pushState(null, '', h);
   render(); window.scrollTo(0, 0);
 }
-window.addEventListener('popstate', () => { currentTab = tabFromHash(); render(); });
+window.addEventListener('popstate', () => { const [t, st] = routeFromHash(); currentTab = t; if (st) currentStep = st; render(); });
 
 function render() {
   if (!db) return;
   renderHeader();
   document.querySelectorAll('#tabs button').forEach(b => { b.classList.toggle('active', b.dataset.tab === currentTab); b.toggleAttribute('aria-current', b.dataset.tab === currentTab); });
-  const views = { overview: viewOverview, buildings: viewBuildings, people: viewPeople, finance: viewFinance, heroes: viewHeroes, npcs: viewNpcs, trade: viewTrade, reports: viewReports, admin: viewAdmin };
+  const views = { overview: viewOverview, quarter: viewQuarter, buildings: viewBuildings, figures: viewFigures, chronicle: viewChronicle, admin: viewAdmin };
   $('#main').innerHTML = (views[currentTab] || viewOverview)();
-  if (currentTab === 'trade') updateLedger();
+  if ($('#ledger')) updateLedger();
 }
+/* einheitlicher Seitenkopf: Titel, eine Zeile Erklärung, Knöpfe rechts */
+const pageHead = (title, sub, actions = '') => `<div class="page-head"><div><h1 class="page-title">${title}</h1>${sub ? `<p class="page-sub">${sub}</p>` : ''}</div>${actions ? `<div class="page-actions">${actions}</div>` : ''}</div>`;
+const goLink = (tab, step, text) => `<a href="${hashFor(tab, step)}" data-goto="${tab}"${step ? ` data-step="${step}"` : ''}>${text}</a>`;
 
 /* ---------------------------------------------------------------------
    Übersicht
@@ -564,72 +581,85 @@ function peopleRows(al) {
 }
 const peopleTable = rows => `<div class="table-wrap"><table class="people"><thead><tr><th>Bereich</th><th class="num">Gesamt</th><th class="num">Eingesetzt</th><th class="num">Frei</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 
-function checklist(al) {
+function checklist(al, onlyTodo = false) {
   const items = [];
   const idle = db.buildings.filter(b => b.status === 'im_bau' && isEmptyMap(b.assigned));
   const under = db.buildings.filter(b => operating(b) && !isEmptyMap(levelOf(b, b.level)?.workers) && (al.info[b.id]?.factor ?? 1) < 1);
   const free = Object.values(al.free).reduce((a, v) => a + Math.max(0, v), 0);
   const adjusted = db.buildings.filter(b => b.prod_override && operating(b));
   const trades = plannedOrders().length;
-  const item = (ok, text, tab) => items.push(`<li class="${ok ? 'ok' : 'todo'}"><span class="tick" aria-hidden="true">${ok ? '✓' : '!'}</span>${tab ? `<a href="#${SLUGS[tab]}" data-goto="${tab}">${text}</a>` : text}</li>`);
-  item(!idle.length, idle.length ? `Ohne Bautrupp: ${idle.map(b => esc(b.name)).join(', ')}` : 'Alle Baustellen haben einen Bautrupp', 'buildings');
+  const item = (ok, text, step) => items.push({ ok, html: `<li class="${ok ? 'ok' : 'todo'}"><span class="tick" aria-hidden="true">${ok ? '✓' : '!'}</span>${goLink('quarter', step, text)}</li>` });
+  item(!idle.length, idle.length ? `Ohne Bautrupp: ${idle.map(b => esc(b.name)).join(', ')}` : 'Alle Baustellen haben einen Bautrupp', 'build');
   item(!under.length, under.length ? `Nicht voll besetzt: ${under.map(b => esc(b.name)).join(', ')}` : 'Alle Betriebe voll besetzt', 'people');
   item(true, free ? `${fmt(free)} Einwohner sind frei` : 'Keine freien Einwohner', 'people');
-  item(true, adjusted.length ? `Angepasste Erträge: ${adjusted.map(b => esc(b.name)).join(', ')}` : 'Erträge: Standard (vorher prüfen)', 'buildings');
+  item(true, adjusted.length ? `Angepasste Erträge: ${adjusted.map(b => esc(b.name)).join(', ')}` : 'Erträge: Standard – vorher kurz prüfen', 'yields');
   item(true, trades ? `${trades} Geschäft${trades === 1 ? '' : 'e'} geplant` : 'Kein Handel geplant', 'trade');
   const fc = forecast().total - sumBooked();
-  item(amounts().dukaten + fc >= 0, `Voraussichtliches Ergebnis: ${fc > 0 ? '+' : ''}${fmt(fc)} D`, 'finance');
-  return `<ul class="checklist">${items.join('')}</ul>`;
+  item(amounts().dukaten + fc >= 0, `Voraussichtliches Ergebnis: ${fc > 0 ? '+' : fc < 0 ? '−' : ''}${fmt(Math.abs(fc))} D`, 'close');
+  if (onlyTodo) { const t = items.filter(x => !x.ok); return t.length ? `<ul class="checklist">${t.map(x => x.html).join('')}</ul>` : ''; }
+  return `<ul class="checklist">${items.map(x => x.html).join('')}</ul>`;
 }
 
+function journalList(limit = 0) {
+  const g = game();
+  let jr = db.journal.filter(j => j.year === g.year && j.quarter === g.quarter).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const more = limit && jr.length > limit ? jr.length - limit : 0; if (limit) jr = jr.slice(0, limit);
+  if (!jr.length) return '<p class="empty">In diesem Quartal ist noch nichts verbucht.</p>';
+  return `<ul class="journal">${jr.map(j => `<li><span class="badge paused">${esc(kindLabel(j.kind))}</span> ${esc(j.text)}${changesText(j.changes) ? ` <span class="small muted">(${esc(changesText(j.changes))})</span>` : ''}</li>`).join('')}</ul>
+    ${more ? `<p class="small">${goLink('chronicle', null, `+ ${more} weitere im Journal`)}</p>` : ''}`;
+}
+const quarterResult = r => (r?.data?.finance || []).reduce((a, g) => a + g.lines.reduce((x, l) => x + l.amount, 0), 0);
+const signedD = a => `${a > 0 ? '+' : a < 0 ? '−' : '±'}${fmt(Math.abs(a))} D`;
+
 function viewOverview() {
-  const g = game(), al = allocation(), E = canEdit();
-  const res = [...db.resources].sort(bySort).map(r => `
-    <div class="res"><div class="label">${esc(r.name)}</div>
-    <div class="value ${r.amount < 0 ? 'neg' : ''}">${fmt(r.amount)}${r.unit ? ` <span class="small muted">${esc(r.unit)}</span>` : ''}</div></div>`).join('');
-
-  const workers = peopleRows(al);
-
-  const sites = db.buildings.filter(b => b.status === 'im_bau').sort(bySort).map(b => {
-    return `<li><strong>${esc(b.name)}</strong> – ${repairs(b) ? 'Reparatur' : 'Neubau'}
-      <div class="small muted">Noch offen: ${mapText(b.work_left, catName)} · eingeteilt: ${isEmptyMap(b.assigned) ? '<span class="neg">niemand</span>' : mapText(b.assigned, catName)}</div></li>`;
+  const g = game(), al = allocation(), E = canEdit(), R = amounts();
+  const fc = forecast().total - sumBooked();
+  const cats = [...db.worker_categories].sort(bySort);
+  const total = cats.reduce((a, c) => a + c.total, 0), free = cats.reduce((a, c) => a + Math.max(0, al.free[c.key]), 0);
+  const working = db.buildings.filter(b => operating(b) && b.level >= 1).length;
+  const sites = db.buildings.filter(b => b.status === 'im_bau').length, ruins = db.buildings.filter(b => b.level < 1 && b.status !== 'im_bau').length;
+  const last = [...db.reports].sort((a, b) => b.year - a.year || b.quarter - a.quarter)[0];
+  const kpi = (label, value, sub, cls = '', link = '') => `<div class="kpi ${cls}">${link ? `<a class="kpi-link" ${link}></a>` : ''}<div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div>`;
+  const goods = [...db.resources].filter(r => r.key !== 'dukaten').sort(bySort).map(r =>
+    `<div class="res"><div class="label">${esc(r.name)}</div><div class="value ${r.amount < 0 ? 'neg' : ''}">${fmt(r.amount)}${r.unit ? ` <span class="small muted">${esc(r.unit)}</span>` : ''}</div></div>`).join('');
+  const bars = cats.map(c => {
+    const used = al.bound[c.key] || 0, pct = c.total ? Math.min(100, used / c.total * 100) : 0;
+    return `<div class="pop-row"><span class="pop-name">${esc(c.name)}</span><span class="pop-bar"><span style="width:${pct}%"></span></span>
+      <span class="pop-num">${fmt(used)}/${fmt(c.total)}${al.free[c.key] > 0 ? ` <span class="muted">· ${fmt(al.free[c.key])} frei</span>` : al.free[c.key] < 0 ? ' <span class="neg">· überbelegt</span>' : ''}</span></div>`;
   }).join('');
-
-  const orders = plannedOrders().map(o => {
-    const s = db.services.find(x => x.id === o.service_id);
-    return `<li>${s?.kind === 'verkauf' ? 'Verkauf' : s?.kind === 'einkauf' ? 'Einkauf' : 'Auftrag'}: ${fmt(o.quantity)} × ${esc(s?.name || '?')} <span class="muted small">(${esc(s?.provider || '')})</span></li>`;
-  }).join('');
-
-  const jr = db.journal.filter(j => j.year === g.year && j.quarter === g.quarter).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-  const journal = jr.map(j => `<li><span class="badge paused">${esc(kindLabel(j.kind))}</span> ${esc(j.text)}${changesText(j.changes) ? ` <span class="small muted">(${esc(changesText(j.changes))})</span>` : ''}</li>`).join('');
-
-  const problems = Object.entries(al.info).filter(([, i]) => !i.ok).map(([id]) => db.buildings.find(b => b.id === id)?.name);
-
+  const todo = checklist(al);
   return `
-  ${store.kind === 'local' ? `<div class="notice small">Demo-Modus: Alles wird nur in diesem Browser gespeichert. Für die gemeinsame Datenbank Supabase in <code>config.js</code> eintragen (siehe Anleitung).</div>` : ''}
+  ${pageHead('Lagebild', `Wie steht es um Kabash? Stand ${qLabel(g.year, g.quarter)} · ${MONTHS[g.quarter - 1]}`,
+    E ? `<button class="btn" data-action="booking">+ Ereignis</button><button class="btn primary" data-goto="quarter">Quartal planen →</button>` : '')}
+  ${store.kind === 'local' ? `<div class="notice small">Demo-Modus: Die Daten liegen nur in diesem Browser. Für die gemeinsame Datenbank Supabase in <code>config.js</code> eintragen.</div>` : ''}
+  <div class="kpis">
+    ${kpi('Schatzkammer', `${fmt(R.dukaten)} D`, `Quartalsende voraussichtlich <strong>${fmt(R.dukaten + fc)} D</strong>`, R.dukaten < 0 ? 'bad' : '', `href="${hashFor('quarter', 'close')}" data-goto="quarter" data-step="close" aria-label="Zur Quartalsbilanz"`)}
+    ${kpi('Quartalsergebnis', signedD(fc), 'Vorschau aus Posten, Betrieben und Handel', fc < 0 ? 'bad' : 'good', `href="${hashFor('quarter', 'close')}" data-goto="quarter" data-step="close" aria-label="Zur Quartalsbilanz"`)}
+    ${kpi('Einwohner', `${fmt(total)}`, free ? `<strong>${fmt(free)}</strong> ohne Aufgabe` : 'alle eingesetzt', '', `href="${hashFor('quarter', 'people')}" data-goto="quarter" data-step="people" aria-label="Zu den Einwohnern"`)}
+    ${kpi('Gebäude', `${working} in Betrieb`, `${sites ? `${sites} im Bau · ` : ''}${ruins} Ruinen &amp; Baupläne`, '', `href="#${SLUGS.buildings}" data-goto="buildings" aria-label="Zu den Gebäuden"`)}
+  </div>
   <div class="grid two">
-    <div class="card span">
-      <div class="card-head"><h2>Schatzkammer & Lager</h2>
-        ${E ? `<button class="btn" data-action="booking">Buchung / Ereignis</button>` : ''}</div>
-      <div class="res-list">${res}</div>
-    </div>
-    <div class="card">
-      <div class="card-head"><h2>Einwohner</h2><button class="btn" data-goto="people">Zuordnen</button></div>
-      ${peopleTable(workers)}
-      ${problems.length ? `<p class="small neg">Nicht voll besetzt: ${problems.map(esc).join(', ')}</p>` : ''}
-    </div>
-    <div class="card">
-      <h2>Dieses Quartal</h2>
-      <h3>Baustellen</h3>${sites ? `<ul>${sites}</ul>` : '<p class="empty">Keine Baustellen.</p>'}
-      <h3>Handel & Aufträge</h3>${orders ? `<ul>${orders}</ul>` : '<p class="empty">Nichts geplant.</p>'}
-      <h3>Journal</h3>${journal ? `<ul>${journal}</ul>` : '<p class="empty">Noch keine Einträge.</p>'}
-    </div>
-    ${E ? `<div class="card span row">
-      <div class="close-text"><h2 style="margin:0">Quartal abschließen</h2>
-      <p class="muted small" style="margin:.2rem 0 .5rem">Kurz prüfen, dann abschließen: Handel wird abgewickelt, Betriebe produzieren, Löhne werden gezahlt, Bautrupps arbeiten – und der Quartalsbericht entsteht.</p>
-      ${checklist(al)}</div>
-      <span class="spacer"></span><button class="btn primary big" data-action="end-quarter">${qLabel(g.year, g.quarter)} abschließen</button>
-    </div>` : ''}
+    <section class="card">
+      <div class="card-head"><h2>Was steht an?</h2>${E ? goLink('quarter', null, 'Zum Quartal →') : ''}</div>
+      ${todo || '<p class="all-good">✓ Alles erledigt – das Quartal kann abgeschlossen werden.</p>'}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Lager</h2>${goLink('quarter', 'trade', 'Zum Markt →')}</div>
+      <div class="res-list">${goods}</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Einwohner</h2>${goLink('quarter', 'people', 'Zuordnen →')}</div>
+      <div class="pop">${bars}</div>
+    </section>
+    <section class="card">
+      ${last ? `<div class="card-head"><h2>Letzter Bericht · ${qLabel(last.year, last.quarter)}</h2>${goLink('chronicle', null, 'Öffnen →')}</div>
+        <div class="last-report"><div class="lr-result ${quarterResult(last) < 0 ? 'neg' : 'pos'}">${signedD(quarterResult(last))}</div><div class="small muted">Quartalsergebnis</div>
+        ${(last.data?.construction || []).filter(c => c.done).length ? `<p class="small">Fertig: ${(last.data.construction.filter(c => c.done)).map(c => esc(c.name)).join(', ')}</p>` : ''}
+        ${(last.data?.warnings || []).length ? `<p class="small neg">${last.data.warnings.map(esc).join(' · ')}</p>` : ''}</div>
+        <h3 class="mini-head">Journal dieses Quartals</h3>`
+      : `<div class="card-head"><h2>Journal dieses Quartals</h2>${goLink('chronicle', null, 'Chronik →')}</div>`}
+      ${journalList(4)}
+    </section>
   </div>`;
 }
 
@@ -663,7 +693,7 @@ function buildingText(b) {
 
 function buildingCard(b, al, R, E) {
   const cur = levelOf(b, b.level) || {}, intact = levelOf(b, 1) || {};
-  let body = `<dl class="kv"><dt>Zustand</dt><dd>${stateName(b)}</dd>`;
+  let body = `<dl class="kv">`;
   if (operating(b)) body += `
     ${isEmptyMap(cur.workers) ? '' : `<dt>Besetzung</dt><dd>${staffText(b, cur.workers)}${E ? ` <button class="linkish small" data-action="staff" data-id="${b.id}">zuordnen</button>` : ''}</dd>`}
     ${isEmptyMap(cur.upkeep) ? '' : `<dt>Verbrauch</dt><dd>${mapText(cur.upkeep)} <span class="muted small">/ Quartal</span></dd>`}
@@ -692,13 +722,13 @@ function buildingCard(b, al, R, E) {
       <dl class="kv small">
         ${afterText(intact) ? `<dt>Danach</dt><dd>${afterText(intact)}</dd>` : ''}
       </dl>
-      ${E ? `<button class="btn primary" data-action="build" data-id="${b.id}" ${costOk ? '' : 'disabled'}
-        title="${costOk ? '' : 'Es fehlen: ' + esc(missing(R, intact.cost))}">${repairs(b) ? 'Reparatur beginnen' : 'Bau beginnen'}</button>` : ''}
     </div>`;
   }
   if (b.notes) body += `<p class="small muted"><em>${esc(b.notes)}</em></p>`;
   const canPause = b.level >= 1 || hasUse(cur);
-  const actions = E ? `<div class="actions">
+  const startBtn = b.level < 1 && b.status !== 'im_bau' ? `<button class="btn primary" data-action="build" data-id="${b.id}" ${affordable(R, intact.cost) ? '' : 'disabled'}
+    title="${affordable(R, intact.cost) ? '' : 'Es fehlen: ' + esc(missing(R, intact.cost))}">${repairs(b) ? 'Reparieren' : 'Bauen'}</button>` : '';
+  const actions = E ? `<div class="actions">${startBtn}
     ${canPause ? `<button class="btn" data-action="toggle-pause" data-id="${b.id}">${b.paused ? 'Wieder nutzen' : 'Stilllegen'}</button>` : ''}
     ${b.status === 'im_bau' ? `<button class="btn danger" data-action="cancel-build" data-id="${b.id}">${repairs(b) ? 'Reparatur' : 'Bau'} abbrechen</button>` : ''}
     <button class="btn ghost" data-action="edit-building" data-id="${b.id}">Bearbeiten</button></div>` : '';
@@ -737,7 +767,7 @@ function etaText(b) {
 function yieldTable(al, E) {
   const g = game();
   const prods = [...db.buildings].filter(isProducer).sort(bySort);
-  if (!prods.length) return '';
+  if (!prods.length) return '<section class="card"><p class="empty">Keine Betriebe mit Ertrag.</p></section>';
   const rows = prods.map(b => {
     const std = standardYield(b), exp = staffedYield(b), eff = effYield(b);
     const f = staffFactor(levelOf(b, b.level)?.workers, b.staff);
@@ -748,29 +778,39 @@ function yieldTable(al, E) {
       : `${fmt(eff[k] ?? 0)} ${esc(resName(k))}`).join('');
     return `<tr><td><strong>${esc(b.name)}</strong><div class="small muted">${esc(levelOf(b, b.level)?.name || '')}</div></td><td>${note}</td><td><div class="yields">${cells}</div></td></tr>`;
   }).join('');
-  return `<section class="card" style="margin-bottom:1.4rem">
+  return `<section class="card">
     <div class="card-head"><h2>Erträge in ${qLabel(g.year, g.quarter)}</h2>
       ${E ? `<div class="row"><button class="btn ghost" data-action="reset-yields">Alle auf Standard</button><button class="btn primary" data-action="save-yields">Erträge übernehmen</button></div>` : ''}</div>
-    <p class="small muted" style="margin-top:0">Vorausgefüllt mit der Standardmenge des Gebäudes (bzw. der Ruine) – bei Teilbesetzung anteilig. Vor dem Quartalswechsel anpassen (z. B. gute oder schlechte Ernte) – nach dem Abschluss gilt wieder der Standard.</p>
-    <table><thead><tr><th>Gebäude</th><th></th><th>Ertrag dieses Quartal</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="table-wrap"><table><thead><tr><th>Gebäude</th><th></th><th>Ertrag dieses Quartal</th></tr></thead><tbody>${rows}</tbody></table></div>
   </section>`;
 }
 
+let buildingFilter = 'all';
+const B_FILTERS = [
+  ['all', 'Alle', () => true],
+  ['active', 'In Betrieb', b => b.level >= 1],
+  ['ruins', 'Ruinen', b => b.level < 1 && repairs(b) && b.status !== 'im_bau'],
+  ['plans', 'Baupläne', b => b.level < 1 && !repairs(b) && b.status !== 'im_bau'],
+  ['site', 'Im Bau', b => b.status === 'im_bau'],
+];
 function viewBuildings() {
   const al = allocation(), E = canEdit(), R = amounts();
+  const [, , test] = B_FILTERS.find(f => f[0] === buildingFilter) || B_FILTERS[0];
+  const list = [...db.buildings].filter(test).sort(bySort);
   const groups = {};
-  for (const b of [...db.buildings].sort(bySort)) (groups[b.category || 'Ohne Kategorie'] ||= []).push(b);
+  for (const b of list) (groups[b.category || 'Ohne Kategorie'] ||= []).push(b);
   const order = Object.keys(groups).sort((a, b) => {
     const ia = CATEGORIES.indexOf(a), ib = CATEGORIES.indexOf(b);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
   });
-  const html = order.map(cat => `<section><h2 class="cat-head">${esc(cat)}</h2>
-    <div class="grid">${groups[cat].map(b => buildingCard(b, al, R, E)).join('')}</div></section>`).join('');
-  return `<div class="row" style="margin-bottom:1rem"><h2 style="margin:0">Gebäude des Lehens</h2><span class="spacer"></span>
-    ${E ? `<button class="btn primary" data-action="new-building">Gebäude hinzufügen</button>` : ''}</div>
-    ${yieldTable(al, E)}
-    <p class="small muted" style="margin-top:-.5rem">Bau und Reparatur werden in Arbeitern gerechnet: Braucht eine Reparatur 10 Handwerker und du teilst 8 ein, bleiben nach dem Quartal 2 offen. Eine nutzbare Ruine bleibt während der Reparatur in Gebrauch.</p>
-    ${html || '<p class="empty">Noch keine Gebäude.</p>'}`;
+  const chips = B_FILTERS.map(([id, label, t]) => { const n = db.buildings.filter(t).length;
+    return n || id === 'all' ? `<button class="chip ${buildingFilter === id ? 'on' : ''}" data-action="bfilter" data-id="${id}">${label} <span class="chip-n">${n}</span></button>` : ''; }).join('');
+  const html = order.map(cat => `<section><h2 class="cat-head">${esc(cat)} <span class="chip-n">${groups[cat].length}</span></h2>
+    <div class="grid b-grid">${groups[cat].map(b => buildingCard(b, al, R, E)).join('')}</div></section>`).join('');
+  return `${pageHead('Gebäude', 'Alle Gebäude, Ruinen und Baupläne des Lehens. Bauen, Besetzen und Erträge erledigst du im Quartal.',
+      E ? `<button class="btn primary" data-action="new-building">+ Gebäude</button>` : '')}
+    <div class="chips">${chips}</div>
+    ${html || '<p class="empty">Keine Gebäude in dieser Ansicht.</p>'}`;
 }
 
 /* ---------------------------------------------------------------------
@@ -811,23 +851,23 @@ function ledgerHtml(groups, total, totalLabel) {
     ${gr.lines.length > 1 ? `<div class="kb-line kb-sub"><span class="kb-text">Zwischensumme</span><span class="kb-dots"></span>${amt(gr.lines.reduce((x, l) => x + l.amount, 0))}</div>` : ''}</div>`).join('')}
     <div class="kb-line kb-total"><span class="kb-text">${esc(totalLabel)}</span><span class="kb-dots"></span>${amt(total)}</div></div>`;
 }
-function viewFinance() {
-  const g = game(), E = canEdit(), fc = forecast();
+function forecastCard() {
+  const g = game(), fc = forecast(), d = amounts().dukaten, end = d + fc.total - sumBooked();
+  return `<section class="card"><div class="card-head"><h2>Kassenbuch ${qLabel(g.year, g.quarter)}</h2><span class="muted small">Vorschau</span></div>
+    ${fc.groups.length ? ledgerHtml(fc.groups, fc.total, 'Quartalsergebnis') : '<p class="empty">Noch keine Bewegungen.</p>'}
+    <div class="kb-after">Schatzkammer jetzt <strong>${fmt(d)} D</strong> → am Quartalsende <strong class="${end < 0 ? 'neg' : ''}">${fmt(end)} D</strong></div>
+  </section>`;
+}
+function ledgerCard() {
+  const E = canEdit();
   const items = db.ledger.slice().sort(bySort).map(l => `<tr class="${l.active ? '' : 'muted'}">
     <td>${E ? `<button class="linkish" data-action="edit-ledger" data-id="${l.id}">${esc(l.name)}</button>` : esc(l.name)}${l.note ? `<div class="small muted">${esc(l.note)}</div>` : ''}</td>
     <td class="small muted">${l.cadence === 'monat' ? 'monatlich' : 'je Quartal'}${l.active ? '' : ' · pausiert'}</td>
-    <td class="num"><span class="${l.amount < 0 ? 'neg' : 'pos'}">${l.amount > 0 ? '+' : l.amount < 0 ? '−' : ''}${fmt(Math.abs(l.amount))} D</span></td></tr>`).join('');
-  const d = amounts().dukaten;
-  return `<div class="grid two">
-    <section class="card"><div class="card-head"><h2>Quartalsbilanz ${qLabel(g.year, g.quarter)}</h2><span class="muted small">Vorschau</span></div>
-      <p class="small muted" style="margin-top:0">So viel Dukaten bewegen sich voraussichtlich in diesem Quartal – aus laufenden Posten, Betrieben, geplantem Handel, Löhnen und dem, was schon verbucht ist.</p>
-      ${fc.groups.length ? ledgerHtml(fc.groups, fc.total, 'Quartalsergebnis') : '<p class="empty">Noch keine Bewegungen.</p>'}
-      <div class="kb-after">Schatzkammer jetzt <strong>${fmt(d)} D</strong> · am Quartalsende voraussichtlich <strong class="${d + fc.total - sumBooked() < 0 ? 'neg' : ''}">${fmt(d + fc.total - sumBooked())} D</strong></div>
-    </section>
-    <section class="card"><div class="card-head"><h2>Laufende Einnahmen & Ausgaben</h2>${E ? `<button class="btn" data-action="new-ledger">+ Posten</button>` : ''}</div>
-      <p class="small muted" style="margin-top:0">Feste Posten wie Abgaben, Pacht oder Sold. Sie werden bei jedem Quartalsabschluss automatisch verbucht.</p>
-      ${items ? `<table><tbody>${items}</tbody></table>` : `<p class="empty">Noch keine laufenden Posten.</p>${E ? '<button class="btn" data-action="seed-ledger">Posten aus dem Discord übernehmen</button>' : ''}`}
-    </section></div>`;
+    <td class="num"><span class="${l.amount < 0 ? 'neg' : 'pos'}">${signedD(l.amount).replace('±', '')}</span></td></tr>`).join('');
+  return `<section class="card"><div class="card-head"><h2>Laufende Einnahmen & Ausgaben</h2>${E ? `<button class="btn" data-action="new-ledger">+ Posten</button>` : ''}</div>
+    <p class="small muted" style="margin-top:0">Abgaben, Pacht, Sold … werden bei jedem Abschluss automatisch verbucht.</p>
+    ${items ? `<table><tbody>${items}</tbody></table>` : `<p class="empty">Noch keine laufenden Posten.</p>${E ? '<button class="btn" data-action="seed-ledger">Posten aus dem Discord übernehmen</button>' : ''}`}
+  </section>`;
 }
 /* schon verbuchte Dukaten sind im aktuellen Bestand bereits enthalten */
 const sumBooked = () => { const g = game(); return db.journal.filter(j => j.year === g.year && j.quarter === g.quarter).reduce((a, j) => a + Number(j.changes?.resources?.dukaten || 0), 0); };
@@ -892,23 +932,21 @@ function heroSheet(c) {
     </div></div>`, { wide: true, onOpen: f => f.querySelector('[data-sheet-edit]')?.addEventListener('click', () => { $('#modal').close(); personForm(c); }) });
 }
 
-function viewHeroes() {
-  const E = canEdit(), list = db.characters.filter(c => c.kind === 'held').sort(bySort);
-  const add = E ? `<button class="person add-tile" data-action="new-person" data-kind="held"><span>+</span>Charakter anlegen</button>` : '';
-  return `<div class="row" style="margin-bottom:1rem"><h2 style="margin:0">Helden</h2><span class="spacer"></span></div>
-    <div class="people-grid heroes">${list.map(c => personTile(c, E, true)).join('')}${list.length < 4 ? add : ''}</div>
-    ${list.length >= 4 && E ? `<p><button class="btn ghost" data-action="new-person" data-kind="held">+ Weiterer Charakter</button></p>` : ''}
-    ${!list.length && !E ? '<p class="empty">Noch keine Helden eingetragen.</p>' : ''}`;
-}
-function viewNpcs() {
-  const E = canEdit(), list = db.characters.filter(c => c.kind !== 'held').sort(bySort);
+function viewFigures() {
+  const E = canEdit();
+  const heroes = db.characters.filter(c => c.kind === 'held').sort(bySort);
+  const npcs = db.characters.filter(c => c.kind !== 'held').sort(bySort);
   const groups = {};
-  for (const c of list) (groups[c.group_name || 'Weitere'] ||= []).push(c);
-  const html = Object.entries(groups).map(([gname, cs]) => `<section><h2 class="cat-head">${esc(gname)}</h2>
-    <div class="people-grid">${cs.map(c => personTile(c, E, false)).join('')}</div></section>`).join('');
-  return `<div class="row" style="margin-bottom:1rem"><h2 style="margin:0">NPCs</h2><span class="spacer"></span>
-    ${E ? `<button class="btn primary" data-action="new-person" data-kind="npc">+ NPC</button>` : ''}</div>
-    ${html || `<div class="card"><p class="empty">Noch keine NPCs.</p>${E ? `<button class="btn" data-action="seed-npcs">NPCs aus dem Discord übernehmen</button>` : ''}</div>`}`;
+  for (const c of npcs) (groups[c.group_name || 'Weitere'] ||= []).push(c);
+  const npcHtml = Object.entries(groups).map(([gname, cs]) => `<h3 class="sub-head">${esc(gname)}</h3>
+    <div class="people-grid">${cs.map(c => personTile(c, E, false)).join('')}</div>`).join('');
+  const add = E && heroes.length < 4 ? `<button class="person add-tile" data-action="new-person" data-kind="held"><span>+</span>Held anlegen</button>` : '';
+  return `${pageHead('Figuren', 'Die Helden von Kabash und die Menschen, mit denen sie zu tun haben.',
+      E ? `<button class="btn" data-action="new-person" data-kind="held">+ Held</button><button class="btn primary" data-action="new-person" data-kind="npc">+ NPC</button>` : '')}
+    <section><h2 class="cat-head">Helden <span class="chip-n">${heroes.length}</span></h2>
+      <div class="people-grid heroes">${heroes.map(c => personTile(c, E, true)).join('')}${add}</div></section>
+    <section><h2 class="cat-head">NPCs <span class="chip-n">${npcs.length}</span></h2>
+      ${npcHtml || `<div class="card"><p class="empty">Noch keine NPCs.</p>${E ? `<button class="btn" data-action="seed-npcs">NPCs aus dem Discord übernehmen</button>` : ''}</div>`}</section>`;
 }
 function personForm(c, kind = 'npc') {
   const isNew = !c; kind = c?.kind || kind;
@@ -944,7 +982,7 @@ function personForm(c, kind = 'npc') {
 /* ---------------------------------------------------------------------
    Einwohner
    --------------------------------------------------------------------- */
-function viewPeople() {
+function stepPeople() {
   const al = allocation(), E = canEdit();
   const cats = [...db.worker_categories].sort(bySort);
   const input = (b, field, k, max) => E
@@ -961,14 +999,15 @@ function viewPeople() {
       `<label class="yield"><span>${esc(catName(k))}</span>${input(b, 'assigned', k, n)}<span class="muted small">noch ${fmt(n)} nötig</span></label>`).join('');
     return `<tr><td><strong>${esc(b.name)}</strong><div class="small muted">${repairs(b) ? 'Reparatur' : 'Neubau'}</div></td><td><span class="badge build">Im Bau</span></td><td><div class="yields">${cells}</div></td></tr>`;
   }).join('');
-  return `<div class="row" style="margin-bottom:1rem"><h2 style="margin:0">Einwohner</h2><span class="spacer"></span>
-    ${E ? `<button class="btn" data-action="people-event">Zuzug / Ereignis</button><button class="btn ghost" data-action="personnel">Umschulen</button>` : ''}</div>
-    <section class="card">${peopleTable(peopleRows(al))}</section>
-    <section class="card"><div class="card-head"><h2>Zuordnung zu Gebäuden</h2>
+  return `<div class="grid people-layout">
+    <section class="card"><div class="card-head"><h2>Bestand</h2>
+      ${E ? `<div class="row"><button class="btn" data-action="people-event">+ Zuzug / Ereignis</button><button class="btn ghost" data-action="personnel">Umschulen</button></div>` : ''}</div>
+      ${peopleTable(peopleRows(al))}</section>
+    <section class="card"><div class="card-head"><h2>Wer arbeitet wo?</h2>
       ${E ? `<div class="row"><button class="btn ghost" data-action="auto-staff">Freie automatisch verteilen</button><button class="btn primary" data-action="save-staff">Zuordnung übernehmen</button></div>` : ''}</div>
       <p class="small muted" style="margin-top:0">Ein Betrieb mit weniger Leuten als nötig produziert anteilig (8 von 10 = 80 %). Bautrupps arbeiten so viel ab, wie Leute eingeteilt sind.</p>
-      ${ops || sites ? `<table><thead><tr><th>Gebäude</th><th></th><th>Zugeordnete Einwohner</th></tr></thead><tbody>${ops}${sites}</tbody></table>` : '<p class="empty">Keine Gebäude, die Einwohner brauchen.</p>'}
-    </section>`;
+      ${ops || sites ? `<div class="table-wrap"><table><thead><tr><th>Gebäude</th><th></th><th>Zugeordnete Einwohner</th></tr></thead><tbody>${ops}${sites}</tbody></table></div>` : '<p class="empty">Keine Gebäude, die Einwohner brauchen.</p>'}
+    </section></div>`;
 }
 
 /* ---------------------------------------------------------------------
@@ -994,7 +1033,7 @@ function offerHtml(sv, E) {
     ${planInput(sv, E)}
   </div>`;
 }
-function viewTrade() {
+function stepTrade() {
   const g = game(), E = canEdit(), R = amounts();
   const act = db.services.filter(x => x.active);
   const goods = [...db.resources].filter(r => r.key !== 'dukaten').sort(bySort);
@@ -1015,15 +1054,14 @@ function viewTrade() {
     <td style="width:7rem">${planInput(sv, E)}</td></tr>`).join('');
   const inactive = db.services.filter(x => !x.active).sort(bySort);
   const servicesPlanned = services.some(sv => plannedQty(sv.id));
-  return `<div class="row" style="margin-bottom:.4rem"><h2 style="margin:0">Markt</h2><span class="spacer"></span>
-      ${E ? `<button class="btn ghost" data-action="new-trader" data-kind="einkauf">+ Händler</button><button class="btn ghost" data-action="new-trader" data-kind="verkauf">+ Abnehmer</button>` : ''}</div>
-    <p class="small muted" style="margin-top:0">Mengen für ${qLabel(g.year, g.quarter)} eintragen und übernehmen. Abgewickelt wird beim Quartalsabschluss: erst Einkäufe und Dienstleistungen, dann produzieren die Betriebe, danach wird verkauft. Reicht Geld oder Vorrat nicht, wird nur so viel gehandelt wie möglich.</p>
+  return `
     ${E ? `<div class="ledger card" id="ledger">
       <div><span class="muted small">Ausgaben</span><strong class="neg" data-sum="out">0 D</strong></div>
       <div><span class="muted small">Einnahmen</span><strong class="pos" data-sum="in">0 D</strong></div>
       <div><span class="muted small">Saldo</span><strong data-sum="net">0 D</strong></div>
       <div><span class="muted small">Schatzkammer danach</span><strong data-sum="after">${fmt(R.dukaten)} D</strong></div>
       <span class="spacer"></span><span class="small muted" data-dirty hidden>nicht übernommen</span>
+      <button class="btn ghost" data-action="new-trader" data-kind="einkauf" title="Neuen Händler anlegen">+ Händler</button><button class="btn ghost" data-action="new-trader" data-kind="verkauf" title="Neuen Abnehmer anlegen">+ Abnehmer</button>
       <button class="btn primary" data-action="save-plans">Übernehmen</button></div>` : ''}
     <div class="market card">
       <div class="market-row market-head"><div>Einkauf <span class="muted small">(günstigster zuerst)</span></div><div>Gut</div><div>Verkauf <span class="muted small">(bester Preis zuerst)</span></div></div>
@@ -1097,14 +1135,20 @@ function plansDirty() {
 /* ---------------------------------------------------------------------
    Quartalsberichte
    --------------------------------------------------------------------- */
-function viewReports() {
+function viewChronicle() {
+  const g = game(), E = canEdit();
   const reps = [...db.reports].sort((a, b) => b.year - a.year || b.quarter - a.quarter);
-  if (!reps.length) return `<h2>Quartalsberichte</h2><p class="empty">Noch keine Berichte. Der erste entsteht, wenn ${qLabel(game().year, game().quarter)} abgeschlossen wird.</p>`;
   const sel = reps.find(r => r.id === openReportId) || reps[0];
-  const list = reps.map(r => `<button class="btn ${r.id === sel.id ? 'primary' : 'ghost'}" data-action="open-report" data-id="${r.id}">${qLabel(r.year, r.quarter)}</button>`).join('');
-  return `<div class="report-layout">
-    <div class="report-list no-print">${list}</div>
-    <div>${renderReport(sel)}<div class="actions no-print"><button class="btn" onclick="window.print()">Drucken / als PDF</button></div></div></div>`;
+  const list = reps.map(r => `<button class="rep-item ${r.id === sel?.id ? 'on' : ''}" data-action="open-report" data-id="${r.id}">
+    <span>${qLabel(r.year, r.quarter)}</span><span class="small ${quarterResult(r) < 0 ? 'neg' : 'pos'}">${signedD(quarterResult(r))}</span></button>`).join('');
+  return `${pageHead('Chronik', 'Was im laufenden Quartal geschehen ist – und die Berichte aller abgeschlossenen Quartale.',
+      E ? `<button class="btn" data-action="booking">+ Ereignis</button>` : '')}
+    <details class="fold card-fold" open><summary>Journal ${qLabel(g.year, g.quarter)} <span class="fold-count">· laufendes Quartal</span></summary>
+      <div class="fold-body">${journalList()}</div></details>
+    ${reps.length ? `<div class="report-layout" style="margin-top:1rem">
+      <nav class="report-list no-print" aria-label="Quartalsberichte">${list}</nav>
+      <div>${renderReport(sel)}<div class="actions no-print"><button class="btn" onclick="window.print()">Drucken / als PDF</button></div></div></div>`
+    : `<section class="card" style="margin-top:1rem"><p class="empty">Noch keine Berichte. Der erste entsteht, wenn ${qLabel(g.year, g.quarter)} abgeschlossen wird.</p></section>`}`;
 }
 
 function renderReport(r) {
@@ -1146,22 +1190,105 @@ function renderReport(r) {
 }
 
 /* ---------------------------------------------------------------------
+   Quartal: geführter Ablauf in fünf Schritten
+   --------------------------------------------------------------------- */
+function stepBuild() {
+  const al = allocation(), E = canEdit(), R = amounts();
+  const sites = db.buildings.filter(b => b.status === 'im_bau').sort(bySort);
+  const options = db.buildings.filter(b => b.level < 1 && b.status !== 'im_bau').sort((a, b) =>
+    (affordable(R, levelOf(b, 1)?.cost) ? 0 : 1) - (affordable(R, levelOf(a, 1)?.cost) ? 0 : 1) || bySort(a, b));
+  const thumb = b => b.image ? `<img class="thumb" src="${esc(b.image)}" alt="" loading="lazy">` : `<span class="thumb thumb-empty" aria-hidden="true">${esc(initials(b.name))}</span>`;
+  const siteRows = sites.map(b => {
+    const it = levelOf(b, 1) || {}, tot = sumMap(it.work), left = sumMap(b.work_left), pct = tot ? Math.round((tot - left) / tot * 100) : 0;
+    return `<div class="list-row">${thumb(b)}
+      <div class="lr-main"><div class="lr-title">${esc(b.name)} <span class="badge build">${repairs(b) ? 'Reparatur' : 'Neubau'}</span></div>
+        <div class="progress"><span style="width:${pct}%"></span></div>
+        <div class="small muted">Noch offen: ${mapText(b.work_left, catName)} · fertig in ${etaText(b)}</div></div>
+      <div class="lr-side"><div class="small ${isEmptyMap(b.assigned) ? 'neg' : ''}">${isEmptyMap(b.assigned) ? 'kein Bautrupp' : mapText(b.assigned, catName)}</div>
+        ${E ? `<div class="row"><button class="btn" data-action="assign" data-id="${b.id}">Bautrupp</button><button class="btn ghost danger" data-action="cancel-build" data-id="${b.id}" title="Abbrechen">✕</button></div>` : ''}</div></div>`;
+  }).join('');
+  const optRows = options.map(b => {
+    const it = levelOf(b, 1) || {}, ok = affordable(R, it.cost);
+    return `<div class="list-row ${ok ? '' : 'dim'}">${thumb(b)}
+      <div class="lr-main"><div class="lr-title">${esc(b.name)} <span class="badge ${repairs(b) ? 'ruin' : 'paused'}">${repairs(b) ? 'Ruine' : 'Bauplan'}</span>${b.category ? ` <span class="small muted">${esc(b.category)}</span>` : ''}</div>
+        <div class="cost-line ${ok ? '' : 'neg'}">${costLine(it)}${ok ? '' : ` · es fehlen ${esc(missing(R, it.cost))}`}</div>
+        ${afterText(it) ? `<div class="small muted">Danach: ${afterText(it)}</div>` : ''}</div>
+      <div class="lr-side">${E ? `<button class="btn ${ok ? 'primary' : ''}" data-action="build" data-id="${b.id}" ${ok ? '' : 'disabled'}>${repairs(b) ? 'Reparieren' : 'Bauen'}</button>` : ''}</div></div>`;
+  }).join('');
+  return `<div class="grid two">
+    <section class="card"><div class="card-head"><h2>Laufende Baustellen</h2><span class="chip-n">${sites.length}</span></div>
+      ${siteRows || '<p class="empty">Gerade wird nichts gebaut.</p>'}
+      <p class="hint">Gebaut wird in Arbeitern: Braucht eine Reparatur 10 Handwerker und du teilst 8 ein, bleiben 2 fürs nächste Quartal.</p></section>
+    <section class="card"><div class="card-head"><h2>Mögliche Projekte</h2>${goLink('buildings', null, 'Katalog mit Bildern →')}</div>
+      ${optRows || '<p class="empty">Keine Ruinen oder Baupläne. Neue Baupläne legst du im Gebäudekatalog an.</p>'}</section>
+  </div>`;
+}
+function stepYields() {
+  return `${yieldTable(allocation(), canEdit())}
+    <p class="hint">Vorausgefüllt mit dem Standardertrag – bei Teilbesetzung anteilig. Bei guter oder schlechter Ernte hier anpassen; nach dem Abschluss gilt wieder der Standard.</p>`;
+}
+function stepClose() {
+  const g = game(), E = canEdit(), al = allocation();
+  return `<div class="grid two">
+    <div>
+      <section class="card close-card"><h2>Vor dem Abschluss</h2>
+        ${checklist(al)}
+        ${E ? `<button class="btn primary big wide" data-action="end-quarter">${qLabel(g.year, g.quarter)} abschließen</button>
+        <p class="hint">Dann wird gehandelt, produziert, verkauft, verbucht und gebaut – und der Quartalsbericht entsteht. Der letzte Abschluss lässt sich in der Verwaltung rückgängig machen.</p>` : ''}
+      </section>
+      ${ledgerCard()}
+    </div>
+    ${forecastCard()}
+  </div>`;
+}
+const STEPS = [
+  { id: 'build', label: 'Bauen', view: stepBuild, status: () => {
+      const s = db.buildings.filter(b => b.status === 'im_bau'), idle = s.filter(b => isEmptyMap(b.assigned)).length;
+      return idle ? [`${idle} ohne Trupp`, true] : [s.length ? `${s.length} Baustelle${s.length === 1 ? '' : 'n'}` : 'nichts im Bau']; } },
+  { id: 'people', label: 'Einwohner', view: stepPeople, status: () => {
+      const al = allocation(), under = Object.values(al.info).filter(i => i.role === 'betrieb' && i.factor < 1 && !isEmptyMap(i.need)).length;
+      const free = Object.values(al.free).reduce((a, v) => a + Math.max(0, v), 0);
+      return under ? [`${under} unterbesetzt`, true] : [free ? `${free} frei` : 'alle eingesetzt']; } },
+  { id: 'yields', label: 'Erträge', view: stepYields, status: () => {
+      const n = db.buildings.filter(b => b.prod_override && operating(b)).length; return [n ? `${n} angepasst` : 'Standard']; } },
+  { id: 'trade', label: 'Handel', view: stepTrade, status: () => { const n = plannedOrders().length; return [n ? `${n} geplant` : 'nichts geplant']; } },
+  { id: 'close', label: 'Abschluss', view: stepClose, status: () => { const fc = forecast().total - sumBooked(); return [signedD(fc), fc < 0]; } },
+];
+function viewQuarter() {
+  const g = game(), E = canEdit();
+  const idx = Math.max(0, STEPS.findIndex(s => s.id === currentStep)), st = STEPS[idx];
+  const nav = STEPS.map((s, i) => { const [txt, warn] = s.status();
+    return `<button class="step ${i === idx ? 'on' : ''} ${i < idx ? 'past' : ''}" data-goto="quarter" data-step="${s.id}" ${i === idx ? 'aria-current="step"' : ''}>
+      <span class="step-n">${i + 1}</span><span class="step-txt"><span class="step-label">${s.label}</span><span class="step-status ${warn ? 'warn' : ''}">${txt}</span></span></button>`; }).join('');
+  const prev = STEPS[idx - 1], next = STEPS[idx + 1];
+  return `${pageHead('Quartal planen', `${qLabel(g.year, g.quarter)} · ${MONTHS[g.quarter - 1]} – Schritt für Schritt durchgehen, dann abschließen.`,
+      E ? `<button class="btn" data-action="booking">+ Ereignis</button>` : '')}
+    <nav class="stepper" aria-label="Schritte des Quartals">${nav}</nav>
+    <div class="step-body">${st.view()}</div>
+    <div class="step-foot">
+      ${prev ? `<button class="btn ghost" data-goto="quarter" data-step="${prev.id}">← ${prev.label}</button>` : '<span></span>'}
+      ${next ? `<button class="btn primary" data-goto="quarter" data-step="${next.id}">Weiter: ${next.label} →</button>` : ''}
+    </div>`;
+}
+
+/* ---------------------------------------------------------------------
    Verwaltung (Stammdaten)
    --------------------------------------------------------------------- */
 function viewAdmin() {
   const E = canEdit(), g = game();
-  if (!E) return `<h2>Verwaltung</h2><p class="empty">Bitte anmelden, um Stammdaten zu bearbeiten.</p>`;
+  if (!E) return `${pageHead('Verwaltung', '')}<p class="empty">Bitte anmelden, um Stammdaten zu bearbeiten.</p>`;
   const res = [...db.resources].sort(bySort).map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.unit || '')}</td><td class="num">${fmt(r.amount)}</td>
     <td><button class="linkish small" data-action="edit-resource" data-id="${esc(r.key)}">bearbeiten</button></td></tr>`).join('');
   const cats = [...db.worker_categories].sort(bySort).map(c => `<tr><td>${esc(c.name)}</td><td class="num">${fmt(c.total)}</td><td class="num">${fmt(c.wage)}</td>
     <td><button class="linkish small" data-action="edit-category" data-id="${esc(c.key)}">bearbeiten</button></td></tr>`).join('');
-  return `<div class="grid two">
+  return `${pageHead('Verwaltung', 'Grundeinstellungen des Lehens: Güter, Bereiche der Einwohner, Spielstand und Sicherung.')}
+  <div class="grid two">
     <section class="card"><div class="card-head"><h2>Ressourcen</h2><button class="btn" data-action="new-resource">Neu</button></div>
       <table><thead><tr><th>Name</th><th>Einheit</th><th class="num">Bestand</th><th></th></tr></thead><tbody>${res}</tbody></table>
-      <p class="hint">Bestände ändern sich über Buchungen (Übersicht), damit alles im Quartalsbericht auftaucht.</p></section>
+      <p class="hint">Bestände änderst du über „+ Ereignis“, damit alles im Quartalsbericht auftaucht.</p></section>
     <section class="card"><div class="card-head"><h2>Bereiche der Einwohner</h2><button class="btn" data-action="new-category">Neu</button></div>
       <table><thead><tr><th>Bereich</th><th class="num">Anzahl</th><th class="num">Lohn/Qu.</th><th></th></tr></thead><tbody>${cats}</tbody></table>
-      <p class="hint">Lohn = Dukaten je Einwohner und Quartal (0 = keine Lohnkosten). Die Anzahl änderst du über Ereignisse im Reiter Einwohner.</p></section>
+      <p class="hint">Lohn = Dukaten je Einwohner und Quartal (0 = keine Lohnkosten). Die Anzahl änderst du über „+ Ereignis“.</p></section>
     <section class="card"><h2>Spiel</h2>
       <dl class="kv"><dt>Titel</dt><dd>${esc(g.title)}</dd><dt>Aktuell</dt><dd>${qLabel(g.year, g.quarter)}</dd></dl>
       <div class="actions"><button class="btn" data-action="edit-game">Titel / Datum ändern</button>
@@ -1481,6 +1608,7 @@ const actions = {
   'edit-service'(id) { serviceForm(db.services.find(x => x.id === id)); },
 
   'open-report'(id) { openReportId = id; render(); },
+  bfilter(id) { buildingFilter = id; render(); },
 
   'new-resource'() { resourceForm(null); },
   'edit-resource'(k) { resourceForm(db.resources.find(x => x.key === k)); },
@@ -1882,7 +2010,7 @@ async function endQuarter() {
     await put('reports', out.report);
     await put('game', out.game);
   } catch (e) { toast(e.message, true); await reload(); return; }
-  openReportId = out.report.id; currentTab = 'reports'; history.pushState(null, '', '#' + SLUGS.reports);
+  openReportId = out.report.id; currentTab = 'chronicle'; currentStep = 'build'; history.pushState(null, '', '#' + SLUGS.chronicle);
   toast(`${qLabel(out.report.year, out.report.quarter)} abgeschlossen – willkommen in ${qLabel(out.game.year, out.game.quarter)}.`);
   render();
 }
@@ -1927,8 +2055,8 @@ document.addEventListener('click', async e => {
   const tab = e.target.closest('#tabs button, [data-goto]');
   if (tab) {
     e.preventDefault();
-    if (currentTab === 'trade' && plansDirty() && !confirm('Die Handelsmengen wurden noch nicht übernommen. Trotzdem wechseln?')) return;
-    goTab(tab.dataset.tab || tab.dataset.goto); return;
+    if ($('#ledger') && plansDirty() && !confirm('Die Handelsmengen wurden noch nicht übernommen. Trotzdem wechseln?')) return;
+    goTab(tab.dataset.tab || tab.dataset.goto, tab.dataset.step); return;
   }
   const el = e.target.closest('[data-action]');
   if (!el || !actions[el.dataset.action]) return;
@@ -1938,7 +2066,7 @@ document.addEventListener('click', async e => {
 });
 
 async function init() {
-  currentTab = tabFromHash();
+  { const [t, st] = routeFromHash(); currentTab = t; if (st) currentStep = st; if (location.hash && location.hash !== hashFor(t)) history.replaceState(null, '', hashFor(t)); }
   $('#theme-btn').onclick = cycleTheme; renderThemeBtn();
   try {
     if (CFG.supabaseUrl && CFG.supabaseAnonKey) {
