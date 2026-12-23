@@ -40,6 +40,8 @@ create table if not exists buildings (
   target_level  int,
   work_left     jsonb not null default '{}'::jsonb,   -- noch offene Arbeiter je Bereich
   assigned      jsonb not null default '{}'::jsonb,   -- eingeteilter Bautrupp
+  staff         jsonb,                                -- zugeordnete Einwohner im Betrieb (leer = noch nicht zugeordnet)
+  prod_override jsonb,                                -- angepasster Ertrag für das laufende Quartal (leer = Standard)
   paused        boolean not null default false,       -- stillgelegt
   notes         text default '',
   sort          int not null default 0,
@@ -97,6 +99,8 @@ alter table buildings add column if not exists category  text  not null default 
 alter table buildings add column if not exists levels    jsonb not null default '[]'::jsonb;
 alter table buildings add column if not exists work_left jsonb not null default '{}'::jsonb;
 alter table buildings add column if not exists assigned  jsonb not null default '{}'::jsonb;
+alter table buildings add column if not exists prod_override jsonb;
+alter table buildings add column if not exists staff jsonb;
 do $$ begin
   if exists (select 1 from information_schema.columns where table_name = 'buildings' and column_name = 'type_key') then
     alter table buildings alter column type_key drop not null;

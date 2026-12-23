@@ -21,61 +21,67 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() 
      work        benötigte Arbeiter je Bereich. 10 Handwerker = 10 Arbeiter
                  für ein Quartal; mit 8 Arbeitern bleiben 2 für das nächste
                  Quartal offen.
-     workers     Arbeitskräfte im laufenden Betrieb
+     workers     benötigte Einwohner im laufenden Betrieb (werden den
+                 Gebäuden zugeordnet; Teilbesetzung = anteiliger Ertrag)
      upkeep      Verbrauch pro Quartal
      production  Ertrag pro Quartal
    --------------------------------------------------------------------- */
 const L = (name, o = {}) => ({ name, cost: {}, work: {}, workers: {}, upkeep: {}, production: {}, ...o });
 const B = (name, category, level, levels, o = {}) => ({ id: uid(), name, category, level, levels, status: 'normal', target_level: null,
-  work_left: {}, assigned: {}, paused: false, notes: '', sort: 0, ...o });
+  work_left: {}, assigned: {}, staff: {}, prod_override: null, paused: false, notes: '', sort: 0, ...o });
 
 function seedData() {
   const resources = [
-    { key: 'dukaten', name: 'Dukaten', unit: 'D', amount: 1000, sort: 1 },
-    { key: 'holzstaemme', name: 'Holzstämme', unit: '', amount: 40, sort: 2 },
-    { key: 'bretter', name: 'Bretter', unit: '', amount: 20, sort: 3 },
-    { key: 'bruchstein', name: 'Bruchstein', unit: '', amount: 30, sort: 4 },
-    { key: 'ziegel', name: 'Ziegelsteine', unit: '', amount: 0, sort: 5 },
+    { key: 'dukaten', name: 'Dukaten', unit: 'D', amount: 400, sort: 1 },
+    { key: 'baumstaemme', name: 'Baumstämme', unit: '', amount: 20, sort: 2 },
+    { key: 'bretter', name: 'Bretter', unit: '', amount: 0, sort: 3 },
+    { key: 'brennholz', name: 'Brennholz', unit: '', amount: 0, sort: 4 },
+    { key: 'bruchstein', name: 'Bruchstein', unit: '', amount: 60, sort: 5 },
+    { key: 'ziegel', name: 'Ziegelsteine', unit: '', amount: 0, sort: 6 },
+    { key: 'nahrung', name: 'Nahrung', unit: '', amount: 0, sort: 7 },
   ];
   const worker_categories = [
-    { key: 'landwirtschaft', name: 'Landwirtschaft', total: 40, wage: 0, sort: 1 },
-    { key: 'handwerk', name: 'Handwerk und Bauwesen', total: 10, wage: 0, sort: 2 },
-    { key: 'wald', name: 'Waldwirtschaft', total: 8, wage: 0, sort: 3 },
-    { key: 'transport', name: 'Transport und Handel', total: 5, wage: 0, sort: 4 },
-    { key: 'versorgung', name: 'Versorgung und Dienste', total: 6, wage: 0, sort: 5 },
-    { key: 'verwaltung', name: 'Verwaltung und Sicherheit', total: 4, wage: 0, sort: 6 },
-    { key: 'hilfs', name: 'Allgemeine Hilfsarbeiter', total: 20, wage: 0, sort: 7 },
+    { key: 'landwirtschaft', name: 'Landwirtschaft', total: 30, wage: 0, sort: 1 },
+    { key: 'handwerk', name: 'Handwerk und Bauwesen', total: 11, wage: 0, sort: 2 },
+    { key: 'wald', name: 'Waldwirtschaft', total: 5, wage: 0, sort: 3 },
+    { key: 'transport', name: 'Transport und Handel', total: 4, wage: 0, sort: 4 },
+    { key: 'versorgung', name: 'Versorgung und Dienste', total: 0, wage: 0, sort: 5 },
+    { key: 'verwaltung', name: 'Verwaltung und Sicherheit', total: 0, wage: 0, sort: 6 },
+    { key: 'hilfs', name: 'Allgemeine Hilfsarbeiter', total: 7, wage: 0, sort: 7 },
   ];
+  /* Gebäude: Zustand 0 = Ruine bzw. nicht gebaut (optional schon nutzbar), Zustand 1 = intakt */
+  const RUIN = (o = {}) => L('Ruine', { kind: 'ruine', usable: false, ...o });
+  const NEW = () => L('Nicht gebaut', { kind: 'neu' });
   const buildings = [
     B('Herrenhaus Kabash', 'Prestige', 0, [
-      L('Ruine'),
-      L('Notdürftig instand gesetzt', { cost: { dukaten: 120, holzstaemme: 10, bretter: 20, bruchstein: 30 }, work: { handwerk: 8, hilfs: 12 }, workers: { verwaltung: 2 }, production: { dukaten: 40 } }),
-      L('Herrenhaus', { cost: { dukaten: 300, bretter: 40, bruchstein: 60, ziegel: 400 }, work: { handwerk: 18, hilfs: 24 }, workers: { verwaltung: 3, versorgung: 2 }, production: { dukaten: 80 } }),
-    ], { sort: 1, notes: 'Sitz der Lehnsherrin. Die Verwaltung bringt Abgaben ein.' }),
+      RUIN({ usable: true }),
+      L('Intakt', { cost: { dukaten: 200, baumstaemme: 10, bruchstein: 40 }, work: { handwerk: 16 } }),
+    ], { sort: 1, notes: 'Sitz der Lehnsherrin – bewohnbar, aber stark beschädigt.' }),
     B('Gehöft am Bach', 'Produktion', 1, [
-      L('Verlassen'),
-      L('Kleines Gehöft', { cost: { dukaten: 40, holzstaemme: 10, bretter: 10 }, work: { handwerk: 2, hilfs: 3 }, workers: { landwirtschaft: 10 }, production: { dukaten: 25 } }),
-      L('Gutshof', { cost: { dukaten: 120, bretter: 25, bruchstein: 20 }, work: { handwerk: 6, hilfs: 10 }, workers: { landwirtschaft: 18, transport: 1 }, production: { dukaten: 55 } }),
-    ], { sort: 2 }),
+      RUIN(),
+      L('Intakt', { cost: { dukaten: 40, baumstaemme: 10 }, work: { handwerk: 4 }, workers: { landwirtschaft: 10 }, production: { nahrung: 40 } }),
+    ], { sort: 2, staff: { landwirtschaft: 10 } }),
     B('Alter Steinbruch', 'Produktion', 0, [
-      L('Verfallen'),
-      L('Steinbruch', { cost: { dukaten: 50, holzstaemme: 5, bretter: 5 }, work: { handwerk: 1, hilfs: 4 }, workers: { hilfs: 6, handwerk: 1 }, production: { bruchstein: 25 } }),
-      L('Großer Steinbruch', { cost: { dukaten: 110, holzstaemme: 10, bretter: 10 }, work: { handwerk: 4, hilfs: 12 }, workers: { hilfs: 10, handwerk: 2, transport: 1 }, production: { bruchstein: 55 } }),
-    ], { sort: 3 }),
+      RUIN({ usable: true, workers: { hilfs: 3 }, production: { bruchstein: 10 } }),
+      L('Intakt', { cost: { dukaten: 50, baumstaemme: 5 }, work: { handwerk: 4 }, workers: { hilfs: 5, handwerk: 1 }, production: { bruchstein: 25 } }),
+    ], { sort: 3, staff: { hilfs: 3 } }),
     B('Kornspeicher', 'Lager', 0, [
-      L('Nicht gebaut'),
-      L('Kornspeicher', { cost: { dukaten: 60, bretter: 30, bruchstein: 20 }, work: { handwerk: 4, hilfs: 6 } }),
-    ], { sort: 4 }),
+      RUIN({ usable: true }),
+      L('Intakt', { cost: { dukaten: 60, baumstaemme: 10, bruchstein: 20 }, work: { handwerk: 6 } }),
+    ], { sort: 4, notes: 'Dach undicht, aber als Lager noch brauchbar.' }),
   ];
   const S = (kind, provider, name, input, output, max, sort, description = '') => ({ id: uid(), kind, provider, name, description, input, output, max_per_quarter: max, active: true, sort });
   const services = [
-    S('dienst', 'Sägewerk am Fluss', 'Stämme zu Brettern schneiden', { dukaten: 2, holzstaemme: 1 }, { bretter: 3 }, 60, 1, 'Je Stamm entstehen drei Bretter.'),
-    S('dienst', 'Holzhändler', 'Holzstämme kaufen', { dukaten: 3 }, { holzstaemme: 1 }, 100, 2),
-    S('dienst', 'Steinmetzhütte', 'Bruchstein kaufen', { dukaten: 2 }, { bruchstein: 1 }, 100, 3),
-    S('dienst', 'Ziegelbrennerei im Nachbarlehen', 'Ziegel kaufen (je 10 Stück)', { dukaten: 1 }, { ziegel: 10 }, 80, 4),
-    S('verkauf', 'Holzhändler', 'Holzstämme verkaufen', { holzstaemme: 1 }, { dukaten: 2 }, 100, 11),
+    S('dienst', 'Sägewerk am Fluss', 'Stämme zu Brettern schneiden', { dukaten: 2, baumstaemme: 1 }, { bretter: 3 }, 60, 1, 'Je Stamm entstehen drei Bretter.'),
+    S('einkauf', 'Holzhändler', 'Baumstämme kaufen', { dukaten: 3 }, { baumstaemme: 1 }, 100, 2),
+    S('einkauf', 'Steinmetzhütte', 'Bruchstein kaufen', { dukaten: 2 }, { bruchstein: 1 }, 100, 3),
+    S('einkauf', 'Ziegelbrennerei im Nachbarlehen', 'Ziegelsteine kaufen', { dukaten: 0.1 }, { ziegel: 1 }, 800, 4),
+    S('einkauf', 'Kornhändler', 'Nahrung kaufen', { dukaten: 0.8 }, { nahrung: 1 }, 200, 5),
+    S('verkauf', 'Holzhändler', 'Baumstämme verkaufen', { baumstaemme: 1 }, { dukaten: 2 }, 100, 11),
     S('verkauf', 'Zimmerei im Umland', 'Bretter verkaufen', { bretter: 1 }, { dukaten: 1.5 }, 80, 12),
     S('verkauf', 'Bauherren im Umland', 'Bruchstein verkaufen', { bruchstein: 1 }, { dukaten: 1 }, 100, 13),
+    S('verkauf', 'Kornhändler', 'Nahrung verkaufen', { nahrung: 1 }, { dukaten: 0.5 }, 200, 14),
+    S('verkauf', 'Köhler und Schmiede', 'Brennholz verkaufen', { brennholz: 1 }, { dukaten: 0.5 }, 100, 15),
   ];
   const game = [{ id: 1, title: DEFAULT_TITLE, year: 1020, quarter: 1, start_snapshot: {} }];
   const db = { game, resources, worker_categories, buildings, services, orders: [], journal: [], reports: [] };
@@ -91,20 +97,61 @@ function normalize(d) {
   d.buildings.forEach(b => {
     if (!Array.isArray(b.levels) || !b.levels.length) b.levels = [L('Verfallen')];
     b.levels = b.levels.map(l => ({ ...L(l.name), ...l, work: l.work || mult(l.build_workers, l.quarters || 1) }));
+    if (b.levels.length > 2) {   // frühere Versionen hatten mehrere Ausbaustufen
+      const keep = Math.min(Math.max(1, b.level), b.levels.length - 1);
+      b.levels = [b.levels[0], b.levels[keep]];
+      if (b.status === 'im_bau' && b.level >= 1) Object.assign(b, { status: 'normal', target_level: null, work_left: {}, assigned: {} });
+      b.level = Math.min(b.level, 1); if (b.target_level) b.target_level = 1;
+    }
+    if (b.levels.length < 2) b.levels.push(L('Intakt'));
+    const z = b.levels[0];
+    if (!z.kind) z.kind = /nicht gebaut|unbebaut/i.test(z.name || '') ? 'neu' : 'ruine';
+    z.name = z.kind === 'neu' ? 'Nicht gebaut' : 'Ruine';
+    if (z.usable === undefined) z.usable = false;
     b.category = b.category || '';
     b.work_left = b.work_left || {};
     b.assigned = b.assigned || {};
+    if (b.staff === undefined) b.staff = null;   // null = ältere Daten, wird beim Laden automatisch besetzt
+    if (b.prod_override === undefined || isEmptyObj(b.prod_override)) b.prod_override = null;
   });
   d.services.forEach(s => { s.kind = s.kind || 'dienst'; });
   return d;
 }
+const isEmptyObj = m => !m || !Object.keys(m).length;
 const mult = (m, f) => Object.fromEntries(Object.entries(m || {}).map(([k, v]) => [k, Number(v) * f]));
+
+/* Güterliste an ältere Spielstände angleichen (nur ergänzen, nie löschen) */
+async function migrateResources() {
+  const rows = [];
+  const has = (key, name) => db.resources.some(r => r.key === key || r.name.toLowerCase() === name.toLowerCase());
+  const old = db.resources.find(r => r.key === 'holzstaemme' && r.name === 'Holzstämme');
+  if (old) rows.push({ ...old, name: 'Baumstämme' });
+  let sort = Math.max(0, ...db.resources.map(r => r.sort || 0));
+  for (const [key, name] of [['brennholz', 'Brennholz'], ['nahrung', 'Nahrung']])
+    if (!has(key, name)) rows.push({ key, name, unit: '', amount: 0, sort: ++sort });
+  if (rows.length) await put('resources', rows);
+  // ältere Spielstände: reine Einkäufe (nur Dukaten → ein Gut) als Einkauf je Stück führen
+  for (const sv of db.services.filter(x => x.kind === 'dienst')) {
+    const ins = Object.keys(sv.input || {}), outs = Object.keys(sv.output || {});
+    if (ins.length !== 1 || ins[0] !== 'dukaten' || outs.length !== 1 || outs[0] === 'dukaten') continue;
+    if (plannedOrders().some(o => o.service_id === sv.id)) continue;
+    const per = Number(sv.output[outs[0]]) || 1;
+    await put('services', { ...sv, kind: 'einkauf', input: { dukaten: Math.round(Number(sv.input.dukaten) / per * 1000) / 1000 }, output: { [outs[0]]: 1 },
+      max_per_quarter: sv.max_per_quarter ? sv.max_per_quarter * per : null });
+  }
+  // ältere Spielstände: Belegschaften einmalig automatisch zuordnen
+  for (const b of [...db.buildings].filter(b => b.staff == null).sort(bySort)) {
+    b.staff = {};
+    const row = { ...b, staff: operating(b) ? autoStaff(b) : {} };
+    await put('buildings', row);
+  }
+}
 
 /* ---------------------------------------------------------------------
    Datenspeicher: lokal (localStorage) oder Supabase
    --------------------------------------------------------------------- */
 class LocalStore {
-  constructor() { this.key = 'kabash-lehen-v2'; this.kind = 'local'; }
+  constructor() { this.key = 'kabash-lehen-v3'; this.kind = 'local'; }
   async loadAll() {
     try { const raw = localStorage.getItem(this.key); return raw ? JSON.parse(raw) : null; } catch { return null; }
   }
@@ -218,26 +265,61 @@ function snapshotOf(d) {
   };
 }
 
-/* Arbeitskräfte-Verteilung: Bautrupps zuerst, dann Betriebe in Sortierreihenfolge */
-function allocation(excludeId = null) {
+/* Einwohner-Verteilung: Bautrupps (assigned) und Belegschaften (staff) sind fest zugeordnet */
+const staffFactor = (need, staff) => {
+  const ks = Object.keys(need || {}).filter(k => Number(need[k]) > 0);
+  if (!ks.length) return 1;
+  return Math.max(0, Math.min(1, ...ks.map(k => Number(staff?.[k] || 0) / Number(need[k]))));
+};
+const hasUse = l => !!l && (!!l.usable || !isEmptyMap(l.workers) || !isEmptyMap(l.production) || !isEmptyMap(l.upkeep));
+const isRuinState = b => b.level < 1;
+const repairs = b => (b.levels?.[0]?.kind || 'ruine') === 'ruine';
+const stateName = b => b.level >= 1 ? 'Intakt' : (repairs(b) ? 'Ruine' : 'Nicht gebaut');
+/* in Betrieb: intakt, oder Ruine, die schon genutzt werden kann (auch während der Reparatur) */
+const operating = b => !b.paused && (b.level >= 1 || hasUse(b.levels?.[0]));
+function allocation(excludeId = null, list = db.buildings) {
   const total = Object.fromEntries(db.worker_categories.map(c => [c.key, Number(c.total)]));
-  const bound = Object.fromEntries(db.worker_categories.map(c => [c.key, 0]));
+  const zero = () => Object.fromEntries(db.worker_categories.map(c => [c.key, 0]));
+  const bound = zero(), ops = zero(), sites = zero();
   const info = {};
-  const sorted = [...db.buildings].sort(bySort);
-  for (const b of sorted) {
-    if (b.id === excludeId || b.status !== 'im_bau') continue;
-    addTo(bound, b.assigned);
-    info[b.id] = { role: 'bau', need: b.assigned, ok: true };
-  }
-  for (const b of sorted) {
-    if (b.id === excludeId || b.status === 'im_bau' || b.paused || b.level < 1) continue;
-    const need = levelOf(b, b.level)?.workers || {};
-    const ok = Object.entries(need).every(([k, n]) => (total[k] ?? 0) - (bound[k] ?? 0) >= Number(n));
-    if (ok) addTo(bound, need);
-    info[b.id] = { role: 'betrieb', need, ok };
+  for (const b of [...list].sort(bySort)) {
+    if (b.id === excludeId) continue;
+    if (b.status === 'im_bau') {
+      addTo(bound, b.assigned); addTo(sites, b.assigned);
+      info[b.id] = { role: 'bau', need: b.assigned, ok: true };
+    }
+    if (operating(b)) {
+      const need = levelOf(b, b.level)?.workers || {};
+      addTo(bound, b.staff || {}); addTo(ops, b.staff || {});
+      const factor = staffFactor(need, b.staff);
+      info[b.id] = { role: 'betrieb', need, staff: b.staff || {}, factor, ok: factor >= 1 };
+    }
   }
   const free = Object.fromEntries(Object.keys(total).map(k => [k, total[k] - (bound[k] ?? 0)]));
-  return { total, bound, free, info };
+  return { total, bound, ops, sites, free, info };
+}
+/* freie Einwohner bis zum Bedarf zuordnen */
+function autoStaff(b, list = db.buildings) {
+  const need = levelOf(b, b.level)?.workers || {}, free = allocation(b.id, list).free, cur = b.staff || {};
+  return clean(Object.fromEntries(Object.entries(need).map(([k, n]) => [k, Math.max(0, Math.min(Number(n), Number(cur[k] || 0) + Math.max(0, free[k] ?? 0)))])));
+}
+/* sinkt die Zahl der Einwohner, werden überzählige Zuordnungen gelöst (zuerst hinten in der Reihenfolge) */
+function releaseExcess() {
+  const changed = new Map();
+  const free = allocation().free;
+  for (const [k, f] of Object.entries(free)) {
+    let over = -f; if (over <= 0) continue;
+    const order = [...db.buildings].sort(bySort).reverse();
+    for (const field of ['staff', 'assigned']) for (const b of order) {
+      if (over <= 0) break;
+      const row = changed.get(b.id) || { ...b, staff: { ...(b.staff || {}) }, assigned: { ...b.assigned } };
+      if (field === 'staff' && !operating(b)) continue;
+      if (field === 'assigned' && b.status !== 'im_bau') continue;
+      const take = Math.min(over, Number(row[field][k] || 0)); if (!take) continue;
+      row[field][k] -= take; row[field] = clean(row[field]); over -= take; changed.set(b.id, row);
+    }
+  }
+  return [...changed.values()];
 }
 
 function toast(msg, error = false) {
@@ -271,6 +353,8 @@ function modal(title, body, { submitLabel = 'Speichern', onSubmit, onOpen, wide 
   };
   dlg.showModal();
   onOpen?.(form);
+  if (!form.contains(document.activeElement) || document.activeElement === form.querySelector('[data-close]'))
+    form.querySelector('.modal-body input:not([type=checkbox]):not([disabled]), .modal-body textarea, .modal-body select')?.focus();
 }
 const val = (form, name) => form.elements[name]?.value?.trim() ?? '';
 const num = (form, name, def = 0) => { const v = val(form, name).replace(',', '.'); return v === '' ? def : Number(v); };
@@ -283,6 +367,10 @@ function renderHeader() {
   $('#title').textContent = g.title || DEFAULT_TITLE;
   document.title = g.title || DEFAULT_TITLE;
   $('#date').textContent = `${qLabel(g.year, g.quarter)} · ${MONTHS[g.quarter - 1]}`;
+  const d = amounts().dukaten;
+  $('#purse').innerHTML = d === undefined ? '' : `<span class="purse-coin" aria-hidden="true"></span>${fmt(d)} D`;
+  $('#purse').classList.toggle('neg', d < 0);
+  renderThemeBtn();
   const s = $('#session');
   if (store.kind === 'local') {
     s.innerHTML = `<span class="mode local" title="Daten liegen nur in diesem Browser. Supabase in config.js eintragen.">Lokaler Demo-Modus</span>`;
@@ -293,18 +381,49 @@ function renderHeader() {
   }
 }
 
+/* Hell / Dunkel / Automatisch (folgt Windows bzw. Browser) */
+const ICONS = {
+  auto: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>',
+  light: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g></svg>',
+  dark: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg>',
+};
+const THEMES = { auto: [ICONS.auto, 'Automatisch (wie Windows/Browser)'], light: [ICONS.light, 'Hell'], dark: [ICONS.dark, 'Dunkel'] };
+function currentTheme() { return document.documentElement.dataset.theme || 'auto'; }
+function renderThemeBtn() {
+  const [icon, label] = THEMES[currentTheme()];
+  const btn = $('#theme-btn'); btn.innerHTML = icon;
+  btn.title = `Darstellung: ${label} – klicken zum Wechseln`; btn.setAttribute('aria-label', btn.title);
+}
+function cycleTheme() {
+  const next = { auto: 'light', light: 'dark', dark: 'auto' }[currentTheme()];
+  if (next === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = next;
+  try { next === 'auto' ? localStorage.removeItem('kabash-theme') : localStorage.setItem('kabash-theme', next); } catch {}
+  renderThemeBtn(); toast(`Darstellung: ${THEMES[next][1]}`);
+}
+
+/* Reiter in der Adresszeile merken (#gebaeude …), damit Neuladen und Zurück funktionieren */
+const SLUGS = { overview: 'uebersicht', buildings: 'gebaeude', people: 'einwohner', trade: 'handel', reports: 'berichte', admin: 'verwaltung' };
+const tabFromHash = () => Object.keys(SLUGS).find(k => SLUGS[k] === location.hash.slice(1)) || 'overview';
+function goTab(tab) {
+  currentTab = tab;
+  if (location.hash.slice(1) !== SLUGS[tab]) history.pushState(null, '', '#' + SLUGS[tab]);
+  render(); window.scrollTo(0, 0);
+}
+window.addEventListener('popstate', () => { currentTab = tabFromHash(); render(); });
+
 function render() {
   if (!db) return;
   renderHeader();
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === currentTab));
-  const views = { overview: viewOverview, buildings: viewBuildings, trade: viewTrade, reports: viewReports, admin: viewAdmin };
+  document.querySelectorAll('#tabs button').forEach(b => { b.classList.toggle('active', b.dataset.tab === currentTab); b.toggleAttribute('aria-current', b.dataset.tab === currentTab); });
+  const views = { overview: viewOverview, buildings: viewBuildings, people: viewPeople, trade: viewTrade, reports: viewReports, admin: viewAdmin };
   $('#main').innerHTML = (views[currentTab] || viewOverview)();
+  if (currentTab === 'trade') updateLedger();
 }
 
 /* ---------------------------------------------------------------------
    Übersicht
    --------------------------------------------------------------------- */
-const kindLabel = k => ({ buchung: 'Buchung', bau: 'Bau', personal: 'Personal', notiz: 'Notiz' }[k] || k);
+const kindLabel = k => ({ buchung: 'Buchung', bau: 'Bau', personal: 'Personal', einwohner: 'Einwohner', notiz: 'Notiz' }[k] || k);
 function changesText(ch) {
   const parts = [];
   if (!isEmptyMap(ch?.resources)) parts.push(Object.entries(ch.resources).map(([k, v]) => `${signed(v)} ${resName(k)}`).join(', '));
@@ -317,25 +436,48 @@ function plannedOrders() {
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
 }
 
+function peopleRows(al) {
+  const cats = [...db.worker_categories].sort(bySort);
+  const row = (name, t, used, fr, cls = '') => `<tr class="${cls}"><td>${name}</td><td class="num">${fmt(t)}</td><td class="num">${fmt(used)}</td>
+    <td class="num ${fr < 0 ? 'neg' : ''}"><strong>${fmt(fr)}</strong></td></tr>`;
+  const sum = m => cats.reduce((a, c) => a + Number(m[c.key] || 0), 0);
+  return cats.map(c => row(esc(c.name), c.total, al.bound[c.key], al.free[c.key])).join('')
+    + row('<strong>Zusammen</strong>', sum(al.total), sum(al.bound), sum(al.free), 'total-row');
+}
+const peopleTable = rows => `<div class="table-wrap"><table class="people"><thead><tr><th>Bereich</th><th class="num">Gesamt</th><th class="num">Eingesetzt</th><th class="num">Frei</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+
+function checklist(al) {
+  const items = [];
+  const idle = db.buildings.filter(b => b.status === 'im_bau' && isEmptyMap(b.assigned));
+  const under = db.buildings.filter(b => operating(b) && !isEmptyMap(levelOf(b, b.level)?.workers) && (al.info[b.id]?.factor ?? 1) < 1);
+  const free = Object.values(al.free).reduce((a, v) => a + Math.max(0, v), 0);
+  const adjusted = db.buildings.filter(b => b.prod_override && operating(b));
+  const trades = plannedOrders().length;
+  const item = (ok, text, tab) => items.push(`<li class="${ok ? 'ok' : 'todo'}"><span class="tick" aria-hidden="true">${ok ? '✓' : '!'}</span>${tab ? `<a href="#${SLUGS[tab]}" data-goto="${tab}">${text}</a>` : text}</li>`);
+  item(!idle.length, idle.length ? `Ohne Bautrupp: ${idle.map(b => esc(b.name)).join(', ')}` : 'Alle Baustellen haben einen Bautrupp', 'buildings');
+  item(!under.length, under.length ? `Nicht voll besetzt: ${under.map(b => esc(b.name)).join(', ')}` : 'Alle Betriebe voll besetzt', 'people');
+  item(true, free ? `${fmt(free)} Einwohner sind frei` : 'Keine freien Einwohner', 'people');
+  item(true, adjusted.length ? `Angepasste Erträge: ${adjusted.map(b => esc(b.name)).join(', ')}` : 'Erträge: Standard (vorher prüfen)', 'buildings');
+  item(true, trades ? `${trades} Geschäft${trades === 1 ? '' : 'e'} geplant` : 'Kein Handel geplant', 'trade');
+  return `<ul class="checklist">${items.join('')}</ul>`;
+}
+
 function viewOverview() {
   const g = game(), al = allocation(), E = canEdit();
   const res = [...db.resources].sort(bySort).map(r => `
     <div class="res"><div class="label">${esc(r.name)}</div>
     <div class="value ${r.amount < 0 ? 'neg' : ''}">${fmt(r.amount)}${r.unit ? ` <span class="small muted">${esc(r.unit)}</span>` : ''}</div></div>`).join('');
 
-  const workers = [...db.worker_categories].sort(bySort).map(c => `
-    <tr><td>${esc(c.name)}</td><td class="num">${fmt(c.total)}</td><td class="num">${fmt(al.bound[c.key])}</td>
-    <td class="num ${al.free[c.key] < 0 ? 'neg' : ''}"><strong>${fmt(al.free[c.key])}</strong></td></tr>`).join('');
+  const workers = peopleRows(al);
 
   const sites = db.buildings.filter(b => b.status === 'im_bau').sort(bySort).map(b => {
-    const lv = levelOf(b, b.target_level) || {};
-    return `<li><strong>${esc(b.name)}</strong> → ${esc(lv.name || 'Stufe ' + b.target_level)}
+    return `<li><strong>${esc(b.name)}</strong> – ${repairs(b) ? 'Reparatur' : 'Neubau'}
       <div class="small muted">Noch offen: ${mapText(b.work_left, catName)} · eingeteilt: ${isEmptyMap(b.assigned) ? '<span class="neg">niemand</span>' : mapText(b.assigned, catName)}</div></li>`;
   }).join('');
 
   const orders = plannedOrders().map(o => {
     const s = db.services.find(x => x.id === o.service_id);
-    return `<li>${s?.kind === 'verkauf' ? 'Verkauf' : 'Auftrag'}: ${fmt(o.quantity)} × ${esc(s?.name || '?')} <span class="muted small">(${esc(s?.provider || '')})</span></li>`;
+    return `<li>${s?.kind === 'verkauf' ? 'Verkauf' : s?.kind === 'einkauf' ? 'Einkauf' : 'Auftrag'}: ${fmt(o.quantity)} × ${esc(s?.name || '?')} <span class="muted small">(${esc(s?.provider || '')})</span></li>`;
   }).join('');
 
   const jr = db.journal.filter(j => j.year === g.year && j.quarter === g.quarter).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
@@ -352,9 +494,9 @@ function viewOverview() {
       <div class="res-list">${res}</div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Arbeitskräfte</h2>${E ? `<button class="btn" data-action="personnel">Personal ändern</button>` : ''}</div>
-      <table><thead><tr><th>Bereich</th><th class="num">Gesamt</th><th class="num">Gebunden</th><th class="num">Frei</th></tr></thead><tbody>${workers}</tbody></table>
-      ${problems.length ? `<p class="small neg">Unterbesetzt: ${problems.map(esc).join(', ')}</p>` : ''}
+      <div class="card-head"><h2>Einwohner</h2><button class="btn" data-goto="people">Zuordnen</button></div>
+      ${peopleTable(workers)}
+      ${problems.length ? `<p class="small neg">Nicht voll besetzt: ${problems.map(esc).join(', ')}</p>` : ''}
     </div>
     <div class="card">
       <h2>Dieses Quartal</h2>
@@ -363,8 +505,9 @@ function viewOverview() {
       <h3>Journal</h3>${journal ? `<ul>${journal}</ul>` : '<p class="empty">Noch keine Einträge.</p>'}
     </div>
     ${E ? `<div class="card span row">
-      <div><h2 style="margin:0">Quartal abschließen</h2>
-      <p class="muted small" style="margin:.2rem 0 0">Führt Aufträge aus, lässt Betriebe produzieren, verkauft Waren, zahlt Löhne, lässt die Bautrupps arbeiten und erstellt den Quartalsbericht für ${qLabel(g.year, g.quarter)}.</p></div>
+      <div class="close-text"><h2 style="margin:0">Quartal abschließen</h2>
+      <p class="muted small" style="margin:.2rem 0 .5rem">Kurz prüfen, dann abschließen: Handel wird abgewickelt, Betriebe produzieren, Löhne werden gezahlt, Bautrupps arbeiten – und der Quartalsbericht entsteht.</p>
+      ${checklist(al)}</div>
       <span class="spacer"></span><button class="btn primary big" data-action="end-quarter">${qLabel(g.year, g.quarter)} abschließen</button>
     </div>` : ''}
   </div>`;
@@ -374,59 +517,79 @@ function viewOverview() {
    Gebäude
    --------------------------------------------------------------------- */
 function buildingState(b, al) {
-  if (b.status === 'im_bau') return `<span class="badge build">Im Bau</span>`;
-  if (b.level < 1) return `<span class="badge ruin">${esc(levelOf(b, 0)?.name || 'Verfallen')}</span>`;
-  if (b.paused) return `<span class="badge paused">Stillgelegt</span>`;
-  if (al.info[b.id] && !al.info[b.id].ok) return `<span class="badge warn">Unterbesetzt</span>`;
-  return `<span class="badge active">In Betrieb</span>`;
+  const out = [];
+  if (b.status === 'im_bau') out.push(`<span class="badge build">${repairs(b) ? 'In Reparatur' : 'Im Bau'}</span>`);
+  else if (b.level < 1) out.push(`<span class="badge ruin">${stateName(b)}${hasUse(b.levels[0]) ? ' · nutzbar' : ''}</span>`);
+  if (b.paused) out.push(`<span class="badge paused">Stillgelegt</span>`);
+  else if (operating(b)) {
+    const inf = al.info[b.id], needsPeople = !isEmptyMap(levelOf(b, b.level)?.workers);
+    if (needsPeople && inf?.factor === 0) out.push(`<span class="badge warn">Unbesetzt</span>`);
+    else if (needsPeople && inf?.factor < 1) out.push(`<span class="badge warn">Teilbesetzt ${Math.round(inf.factor * 100)} %</span>`);
+    else if (b.level >= 1) out.push(`<span class="badge active">${needsPeople || !isEmptyMap(levelOf(b, 1)?.production) ? 'In Betrieb' : 'Intakt'}</span>`);
+  }
+  return `<span class="badges">${out.join('')}</span>`;
 }
 
 function buildingCard(b, al, R, E) {
-  const lvls = b.levels || []; const cur = lvls[b.level] || {};
-  const maxLvl = lvls.length - 1;
-  let body = `<dl class="kv">
-    <dt>Stufe</dt><dd>${b.level} / ${maxLvl} – ${esc(cur.name || '')}</dd>`;
-  if (b.level >= 1 && b.status !== 'im_bau') body += `
-    ${isEmptyMap(cur.workers) ? '' : `<dt>Arbeiter</dt><dd>${mapText(cur.workers, catName)}</dd>`}
+  const cur = levelOf(b, b.level) || {}, intact = levelOf(b, 1) || {};
+  let body = `<dl class="kv"><dt>Zustand</dt><dd>${stateName(b)}</dd>`;
+  if (operating(b)) body += `
+    ${isEmptyMap(cur.workers) ? '' : `<dt>Besetzung</dt><dd>${staffText(b, cur.workers)}${E ? ` <button class="linkish small" data-action="staff" data-id="${b.id}">zuordnen</button>` : ''}</dd>`}
     ${isEmptyMap(cur.upkeep) ? '' : `<dt>Verbrauch</dt><dd>${mapText(cur.upkeep)} <span class="muted small">/ Quartal</span></dd>`}
-    ${isEmptyMap(cur.production) ? '' : `<dt>Ertrag</dt><dd>${mapText(cur.production)} <span class="muted small">/ Quartal</span></dd>`}`;
+    ${isProducer(b) ? `<dt>Ertrag</dt><dd>${b.prod_override ? `<strong>${mapText(b.prod_override)}</strong> <span class="badge build">angepasst</span><br><span class="muted small">Standard: ${mapText(cur.production)}</span>`
+      : staffFactor(cur.workers, b.staff) < 1 ? `<strong>${mapText(staffedYield(b))}</strong> <span class="muted small">/ Quartal</span><br><span class="muted small">voll besetzt: ${mapText(cur.production)}</span>`
+      : `${mapText(cur.production)} <span class="muted small">/ Quartal</span>`}</dd>` : ''}
+    ${b.level < 1 && isEmptyMap(cur.workers) && isEmptyMap(cur.production) ? `<dt>Nutzung</dt><dd>eingeschränkt nutzbar</dd>` : ''}`;
+  else if (b.level < 1 && !b.paused) body += `<dt>Nutzung</dt><dd class="muted">${repairs(b) ? 'nicht nutzbar' : '—'}</dd>`;
   body += `</dl>`;
 
   if (b.status === 'im_bau') {
-    const tl = lvls[b.target_level] || {};
-    const total = sumMap(tl.work), left = sumMap(b.work_left);
+    const total = sumMap(intact.work), left = sumMap(b.work_left);
     const pct = total ? Math.round((total - left) / total * 100) : 0;
-    body += `<div class="next"><strong>Ausbau zu: ${esc(tl.name || 'Stufe ' + b.target_level)}</strong>
+    body += `<div class="next"><strong>${repairs(b) ? 'Reparatur läuft' : 'Bau läuft'}</strong>
       <div class="progress"><span style="width:${pct}%"></span></div>
       <dl class="kv small">
         <dt>Noch offen</dt><dd>${mapText(b.work_left, catName)}</dd>
-        <dt>Eingeteilt</dt><dd>${isEmptyMap(b.assigned) ? '<span class="neg">niemand – die Baustelle ruht</span>' : mapText(b.assigned, catName)}</dd>
+        <dt>Eingeteilt</dt><dd>${isEmptyMap(b.assigned) ? '<span class="neg">niemand – die Arbeit ruht</span>' : mapText(b.assigned, catName)}</dd>
         <dt>Fertig in</dt><dd>${etaText(b)}</dd>
       </dl>
       ${E ? `<button class="btn" data-action="assign" data-id="${b.id}">Bautrupp einteilen</button>` : ''}</div>`;
-  } else if (b.level < maxLvl) {
-    const nl = lvls[b.level + 1];
-    const costOk = affordable(R, nl.cost);
-    body += `<div class="next"><strong>${b.level === 0 ? 'Bau' : 'Nächste Stufe'}: ${esc(nl.name)}</strong>
+  } else if (b.level < 1) {
+    const costOk = affordable(R, intact.cost);
+    body += `<div class="next"><strong>${repairs(b) ? 'Reparatur' : 'Bau'}</strong>
       <dl class="kv small">
-        <dt>Kosten</dt><dd class="${costOk ? '' : 'neg'}">${mapText(nl.cost)}</dd>
-        <dt>Arbeiter</dt><dd>${mapText(nl.work, catName)}</dd>
-        ${afterText(nl) ? `<dt>Danach</dt><dd>${afterText(nl)}</dd>` : ''}
+        <dt>Kosten</dt><dd class="${costOk ? '' : 'neg'}">${mapText(intact.cost)}</dd>
+        <dt>Arbeiter</dt><dd>${mapText(intact.work, catName)}</dd>
+        ${afterText(intact) ? `<dt>Danach</dt><dd>${afterText(intact)}</dd>` : ''}
       </dl>
       ${E ? `<button class="btn primary" data-action="build" data-id="${b.id}" ${costOk ? '' : 'disabled'}
-        title="${costOk ? '' : 'Es fehlen: ' + esc(missing(R, nl.cost))}">${b.level === 0 ? 'Bau beginnen' : 'Ausbau beginnen'}</button>` : ''}
+        title="${costOk ? '' : 'Es fehlen: ' + esc(missing(R, intact.cost))}">${repairs(b) ? 'Reparatur beginnen' : 'Bau beginnen'}</button>` : ''}
     </div>`;
-  } else {
-    body += `<div class="next small muted">Höchste Ausbaustufe erreicht.</div>`;
   }
   if (b.notes) body += `<p class="small muted"><em>${esc(b.notes)}</em></p>`;
+  const canPause = b.level >= 1 || hasUse(cur);
   const actions = E ? `<div class="actions">
-    ${b.level >= 1 && b.status !== 'im_bau' ? `<button class="btn" data-action="toggle-pause" data-id="${b.id}">${b.paused ? 'Wieder in Betrieb' : 'Stilllegen'}</button>` : ''}
-    ${b.status === 'im_bau' ? `<button class="btn danger" data-action="cancel-build" data-id="${b.id}">Bau abbrechen</button>` : ''}
+    ${canPause ? `<button class="btn" data-action="toggle-pause" data-id="${b.id}">${b.paused ? 'Wieder nutzen' : 'Stilllegen'}</button>` : ''}
+    ${b.status === 'im_bau' ? `<button class="btn danger" data-action="cancel-build" data-id="${b.id}">${repairs(b) ? 'Reparatur' : 'Bau'} abbrechen</button>` : ''}
     <button class="btn ghost" data-action="edit-building" data-id="${b.id}">Bearbeiten</button></div>` : '';
   return `<div class="card"><div class="card-head"><h3>${esc(b.name)}</h3>${buildingState(b, al)}</div>${body}${actions}</div>`;
 }
 
+/* Ertrag dieses Quartals: angepasster Wert oder Standard des aktuellen Zustands */
+const standardYield = b => levelOf(b, b.level)?.production || {};
+const staffedYield = b => {
+  const f = staffFactor(levelOf(b, b.level)?.workers, b.staff);
+  return Object.fromEntries(Object.entries(standardYield(b)).map(([k, v]) => [k, Math.floor(Number(v) * f)]));
+};
+const effYield = b => b.prod_override || staffedYield(b);
+const isProducer = b => operating(b) && (!isEmptyMap(standardYield(b)) || !isEmptyMap(b.prod_override));
+
+function staffText(b, need) {
+  return Object.entries(need).filter(([, n]) => Number(n)).map(([k, n]) => {
+    const have = Number(b.staff?.[k] || 0);
+    return `<span class="${have < n ? 'neg' : ''}">${fmt(have)}/${fmt(n)} ${esc(catName(k))}</span>`;
+  }).join(', ');
+}
 function afterText(l) {
   return [isEmptyMap(l.production) ? '' : 'Ertrag ' + mapText(l.production),
     isEmptyMap(l.upkeep) ? '' : 'verbraucht ' + mapText(l.upkeep),
@@ -438,6 +601,28 @@ function etaText(b) {
   let q = 0;
   for (const [k, v] of per) { const a = Number(b.assigned?.[k] || 0); if (!a) return 'unbestimmt – es fehlt ' + catName(k); q = Math.max(q, Math.ceil(v / a)); }
   return q === 1 ? 'diesem Quartal (bei gleicher Besetzung)' : `${q} Quartalen (bei gleicher Besetzung)`;
+}
+
+function yieldTable(al, E) {
+  const g = game();
+  const prods = [...db.buildings].filter(isProducer).sort(bySort);
+  if (!prods.length) return '';
+  const rows = prods.map(b => {
+    const std = standardYield(b), exp = staffedYield(b), eff = effYield(b);
+    const f = staffFactor(levelOf(b, b.level)?.workers, b.staff);
+    const keys = [...new Set([...Object.keys(std), ...Object.keys(b.prod_override || {})])];
+    const note = b.paused ? '<span class="badge paused">Stillgelegt</span>' : buildingState(b, al);
+    const cells = keys.map(k => E
+      ? `<label class="yield"><span>${esc(resName(k))}</span><input type="number" step="any" data-yield="${b.id}" data-res="${esc(k)}" value="${eff[k] ?? 0}" class="${(eff[k] ?? 0) !== (exp[k] ?? 0) ? 'changed' : ''}"><span class="muted small">Std. ${fmt(std[k] ?? 0)}${f < 1 ? ` · bei ${Math.round(f * 100)} % Besetzung ${fmt(exp[k] ?? 0)}` : ''}</span></label>`
+      : `${fmt(eff[k] ?? 0)} ${esc(resName(k))}`).join('');
+    return `<tr><td><strong>${esc(b.name)}</strong><div class="small muted">${esc(levelOf(b, b.level)?.name || '')}</div></td><td>${note}</td><td><div class="yields">${cells}</div></td></tr>`;
+  }).join('');
+  return `<section class="card" style="margin-bottom:1.4rem">
+    <div class="card-head"><h2>Erträge in ${qLabel(g.year, g.quarter)}</h2>
+      ${E ? `<div class="row"><button class="btn ghost" data-action="reset-yields">Alle auf Standard</button><button class="btn primary" data-action="save-yields">Erträge übernehmen</button></div>` : ''}</div>
+    <p class="small muted" style="margin-top:0">Vorausgefüllt mit der Standardmenge des Gebäudes (bzw. der Ruine) – bei Teilbesetzung anteilig. Vor dem Quartalswechsel anpassen (z. B. gute oder schlechte Ernte) – nach dem Abschluss gilt wieder der Standard.</p>
+    <table><thead><tr><th>Gebäude</th><th></th><th>Ertrag dieses Quartal</th></tr></thead><tbody>${rows}</tbody></table>
+  </section>`;
 }
 
 function viewBuildings() {
@@ -452,8 +637,39 @@ function viewBuildings() {
     <div class="grid">${groups[cat].map(b => buildingCard(b, al, R, E)).join('')}</div></section>`).join('');
   return `<div class="row" style="margin-bottom:1rem"><h2 style="margin:0">Gebäude des Lehens</h2><span class="spacer"></span>
     ${E ? `<button class="btn primary" data-action="new-building">Gebäude hinzufügen</button>` : ''}</div>
-    <p class="small muted" style="margin-top:-.5rem">Bauarbeiten werden in Arbeitern gerechnet: Braucht ein Bau 10 Handwerker und du teilst 8 ein, bleiben nach dem Quartal 2 offen. Während eines Ausbaus ruht der Betrieb.</p>
+    ${yieldTable(al, E)}
+    <p class="small muted" style="margin-top:-.5rem">Bau und Reparatur werden in Arbeitern gerechnet: Braucht eine Reparatur 10 Handwerker und du teilst 8 ein, bleiben nach dem Quartal 2 offen. Eine nutzbare Ruine bleibt während der Reparatur in Gebrauch.</p>
     ${html || '<p class="empty">Noch keine Gebäude.</p>'}`;
+}
+
+/* ---------------------------------------------------------------------
+   Einwohner
+   --------------------------------------------------------------------- */
+function viewPeople() {
+  const al = allocation(), E = canEdit();
+  const cats = [...db.worker_categories].sort(bySort);
+  const input = (b, field, k, max) => E
+    ? `<input type="number" min="0" max="${max}" step="1" data-staff="${b.id}" data-field="${field}" data-cat="${esc(k)}" value="${Number(b[field]?.[k] || 0)}">`
+    : fmt(b[field]?.[k] || 0);
+  const ops = [...db.buildings].filter(b => operating(b) && !isEmptyMap(levelOf(b, b.level)?.workers)).sort(bySort).map(b => {
+    const need = levelOf(b, b.level).workers;
+    const cells = Object.entries(need).filter(([, n]) => Number(n)).map(([k, n]) =>
+      `<label class="yield"><span>${esc(catName(k))}</span>${input(b, 'staff', k, n)}<span class="muted small">von ${fmt(n)}</span></label>`).join('');
+    return `<tr><td><strong>${esc(b.name)}</strong><div class="small muted">${stateName(b)}</div></td><td>${buildingState(b, al)}</td><td><div class="yields">${cells}</div></td></tr>`;
+  }).join('');
+  const sites = db.buildings.filter(b => b.status === 'im_bau').sort(bySort).map(b => {
+    const cells = Object.entries(b.work_left).filter(([, n]) => Number(n)).map(([k, n]) =>
+      `<label class="yield"><span>${esc(catName(k))}</span>${input(b, 'assigned', k, n)}<span class="muted small">noch ${fmt(n)} nötig</span></label>`).join('');
+    return `<tr><td><strong>${esc(b.name)}</strong><div class="small muted">${repairs(b) ? 'Reparatur' : 'Neubau'}</div></td><td><span class="badge build">Im Bau</span></td><td><div class="yields">${cells}</div></td></tr>`;
+  }).join('');
+  return `<div class="row" style="margin-bottom:1rem"><h2 style="margin:0">Einwohner</h2><span class="spacer"></span>
+    ${E ? `<button class="btn" data-action="people-event">Zuzug / Ereignis</button><button class="btn ghost" data-action="personnel">Umschulen</button>` : ''}</div>
+    <section class="card">${peopleTable(peopleRows(al))}</section>
+    <section class="card"><div class="card-head"><h2>Zuordnung zu Gebäuden</h2>
+      ${E ? `<div class="row"><button class="btn ghost" data-action="auto-staff">Freie automatisch verteilen</button><button class="btn primary" data-action="save-staff">Zuordnung übernehmen</button></div>` : ''}</div>
+      <p class="small muted" style="margin-top:0">Ein Betrieb mit weniger Leuten als nötig produziert anteilig (8 von 10 = 80 %). Bautrupps arbeiten so viel ab, wie Leute eingeteilt sind.</p>
+      ${ops || sites ? `<table><thead><tr><th>Gebäude</th><th></th><th>Zugeordnete Einwohner</th></tr></thead><tbody>${ops}${sites}</tbody></table>` : '<p class="empty">Keine Gebäude, die Einwohner brauchen.</p>'}
+    </section>`;
 }
 
 /* ---------------------------------------------------------------------
@@ -461,46 +677,91 @@ function viewBuildings() {
    --------------------------------------------------------------------- */
 function plannedQty(sid) { return plannedOrders().filter(o => o.service_id === sid).reduce((s, o) => s + o.quantity, 0); }
 
-function serviceCard(s, E) {
-  const g = game(), p = plannedQty(s.id), sale = s.kind === 'verkauf';
-  const [res] = Object.keys(s.input || {});
-  const per = sale
-    ? `<dt>Preis</dt><dd><strong>${fmt(s.output?.dukaten)} Dukaten</strong> je ${esc(resName(res))}</dd><dt>Vorrat</dt><dd>${fmt(amounts()[res])}</dd>`
-    : `<dt>Je Einheit</dt><dd>${mapText(s.input)} → <strong>${mapText(s.output)}</strong></dd>`;
-  return `<div class="card">
-    <div class="card-head"><h3>${esc(s.name)}</h3>${s.active ? '' : '<span class="badge paused">Inaktiv</span>'}</div>
-    <div class="muted small">${esc(s.provider)}</div>
-    ${s.description ? `<p class="small">${esc(s.description)}</p>` : ''}
-    <dl class="kv small">${per}
-      <dt>Höchstens</dt><dd>${s.max_per_quarter ? fmt(s.max_per_quarter) + ' pro Quartal' : 'unbegrenzt'}</dd>
-      <dt>Geplant</dt><dd>${fmt(p)} in ${qLabel(g.year, g.quarter)}</dd>
-    </dl>
-    ${E ? `<div class="actions">${s.active ? `<button class="btn primary" data-action="order" data-id="${s.id}">${sale ? 'Verkaufen' : 'Auftrag erteilen'}</button>` : ''}
-      <button class="btn ghost" data-action="${sale ? 'edit-sale' : 'edit-service'}" data-id="${s.id}">Bearbeiten</button></div>` : ''}
+/* Handel als Marktstand: je Gut eine Zeile, links Einkauf, rechts Verkauf */
+const goodOf = sv => sv.kind === 'verkauf' ? Object.keys(sv.input || {})[0] : Object.keys(sv.output || {})[0];
+const unitPrice = sv => sv.kind === 'verkauf' ? Number(sv.output?.dukaten || 0) : Number(sv.input?.dukaten || 0);
+function planInput(sv, E) {
+  const q = plannedQty(sv.id);
+  if (!E) return q ? `<span class="planned">${fmt(q)} geplant</span>` : '';
+  return `<input class="plan" type="number" min="0" step="1" ${sv.max_per_quarter ? `max="${sv.max_per_quarter}"` : ''} data-plan="${sv.id}" value="${q || ''}" placeholder="0" title="Menge für dieses Quartal">`;
+}
+function offerHtml(sv, E) {
+  const sale = sv.kind === 'verkauf';
+  return `<div class="offer ${plannedQty(sv.id) ? 'has-plan' : ''}">
+    <div class="offer-who">${E ? `<button class="linkish" data-action="edit-trader" data-id="${sv.id}" title="Bearbeiten">${esc(sv.provider || sv.name)}</button>` : esc(sv.provider || sv.name)}
+      ${sv.description ? `<span class="muted small" title="${esc(sv.description)}"> ⓘ</span>` : ''}
+      <div class="small muted">${sv.max_per_quarter ? `max. ${fmt(sv.max_per_quarter)} / Quartal` : 'unbegrenzt'}</div></div>
+    <div class="offer-price ${sale ? 'pos' : ''}">${fmt(unitPrice(sv))} D</div>
+    ${planInput(sv, E)}
   </div>`;
 }
-
 function viewTrade() {
-  const g = game(), E = canEdit();
-  const sales = db.services.filter(s => s.kind === 'verkauf').sort(bySort).map(s => serviceCard(s, E)).join('');
-  const services = db.services.filter(s => s.kind !== 'verkauf').sort(bySort).map(s => serviceCard(s, E)).join('');
-  const orders = db.orders.filter(o => o.year === g.year && o.quarter === g.quarter).map(o => {
-    const s = db.services.find(x => x.id === o.service_id);
-    return `<tr><td>${s?.kind === 'verkauf' ? 'Verkauf' : 'Auftrag'}</td><td>${esc(s?.provider || '')}</td><td>${esc(s?.name || '(gelöscht)')}</td><td class="num">${fmt(o.quantity)}</td>
-      <td>${s ? mapText(scale(s.input, o.quantity)) : ''}</td><td>${s ? mapText(scale(s.output, o.quantity)) : ''}</td>
-      <td>${E ? `<button class="linkish" data-action="cancel-order" data-id="${o.id}">streichen</button>` : ''}</td></tr>`;
+  const g = game(), E = canEdit(), R = amounts();
+  const act = db.services.filter(x => x.active);
+  const goods = [...db.resources].filter(r => r.key !== 'dukaten').sort(bySort);
+  const rows = goods.map(r => {
+    const buys = act.filter(x => x.kind === 'einkauf' && goodOf(x) === r.key).sort((a, b) => unitPrice(a) - unitPrice(b));
+    const sells = act.filter(x => x.kind === 'verkauf' && goodOf(x) === r.key).sort((a, b) => unitPrice(b) - unitPrice(a));
+    const side = (list, kind) => list.length ? list.map(x => offerHtml(x, E)).join('')
+      : `<div class="offer empty-offer">${E ? `<button class="linkish small" data-action="new-trader" data-kind="${kind}" data-res="${esc(r.key)}">+ ${kind === 'einkauf' ? 'Händler' : 'Abnehmer'} anlegen</button>` : '<span class="muted small">—</span>'}</div>`;
+    return `<div class="market-row">
+      <div class="market-side buy">${side(buys, 'einkauf')}</div>
+      <div class="market-good"><div class="good-name">${esc(r.name)}</div><div class="good-stock">${fmt(R[r.key])}</div><div class="small muted">im Lager</div><div class="good-delta" data-delta="${esc(r.key)}"></div></div>
+      <div class="market-side sell">${side(sells, 'verkauf')}</div>
+    </div>`;
   }).join('');
-  return `<h2>Handel</h2>
-    <p class="small muted" style="margin-top:-.3rem">Alles wird beim Quartalsabschluss abgewickelt: erst Aufträge an Dienstleister, dann produzieren die Betriebe, danach wird verkauft – so lässt sich auch die Ernte des laufenden Quartals verkaufen. Reicht der Vorrat oder das Geld nicht, wird nur so viel abgewickelt wie möglich.</p>
-    <section class="card"><h2>Geplant für ${qLabel(g.year, g.quarter)}</h2>
-      ${orders ? `<table><thead><tr><th>Art</th><th>Partner</th><th>Leistung</th><th class="num">Menge</th><th>Gibst du</th><th>Bekommst du</th><th></th></tr></thead><tbody>${orders}</tbody></table>` : '<p class="empty">Nichts geplant.</p>'}
-    </section>
-    <section><div class="row"><h2 class="cat-head" style="margin:0">Verkauf von Gütern</h2><span class="spacer"></span>
-      ${E ? `<button class="btn" data-action="new-sale">Abnehmer anlegen</button>` : ''}</div>
-      ${sales ? `<div class="grid" style="margin-top:.6rem">${sales}</div>` : '<p class="empty">Noch keine Abnehmer.</p>'}</section>
-    <section><div class="row"><h2 class="cat-head" style="margin:0">Dienstleistungen & Einkauf</h2><span class="spacer"></span>
-      ${E ? `<button class="btn" data-action="new-service">Dienstleistung anlegen</button>` : ''}</div>
-      ${services ? `<div class="grid" style="margin-top:.6rem">${services}</div>` : '<p class="empty">Noch keine Dienstleistungen.</p>'}</section>`;
+  const services = act.filter(x => x.kind === 'dienst').sort(bySort);
+  const serviceRows = services.map(sv => `<tr><td>${E ? `<button class="linkish" data-action="edit-service" data-id="${sv.id}">${esc(sv.provider)}</button>` : esc(sv.provider)}<div class="small muted">${esc(sv.name)}</div></td>
+    <td>${mapText(sv.input)} → <strong>${mapText(sv.output)}</strong><div class="small muted">je Einheit${sv.max_per_quarter ? ` · max. ${fmt(sv.max_per_quarter)} / Quartal` : ''}</div></td>
+    <td style="width:7rem">${planInput(sv, E)}</td></tr>`).join('');
+  const inactive = db.services.filter(x => !x.active).sort(bySort);
+  const servicesPlanned = services.some(sv => plannedQty(sv.id));
+  return `<div class="row" style="margin-bottom:.4rem"><h2 style="margin:0">Markt</h2><span class="spacer"></span>
+      ${E ? `<button class="btn ghost" data-action="new-trader" data-kind="einkauf">+ Händler</button><button class="btn ghost" data-action="new-trader" data-kind="verkauf">+ Abnehmer</button>` : ''}</div>
+    <p class="small muted" style="margin-top:0">Mengen für ${qLabel(g.year, g.quarter)} eintragen und übernehmen. Abgewickelt wird beim Quartalsabschluss: erst Einkäufe und Dienstleistungen, dann produzieren die Betriebe, danach wird verkauft. Reicht Geld oder Vorrat nicht, wird nur so viel gehandelt wie möglich.</p>
+    ${E ? `<div class="ledger card" id="ledger">
+      <div><span class="muted small">Ausgaben</span><strong class="neg" data-sum="out">0 D</strong></div>
+      <div><span class="muted small">Einnahmen</span><strong class="pos" data-sum="in">0 D</strong></div>
+      <div><span class="muted small">Saldo</span><strong data-sum="net">0 D</strong></div>
+      <div><span class="muted small">Schatzkammer danach</span><strong data-sum="after">${fmt(R.dukaten)} D</strong></div>
+      <span class="spacer"></span><span class="small muted" data-dirty hidden>nicht übernommen</span>
+      <button class="btn primary" data-action="save-plans">Übernehmen</button></div>` : ''}
+    <div class="market card">
+      <div class="market-row market-head"><div>Einkauf <span class="muted small">(günstigster zuerst)</span></div><div>Gut</div><div>Verkauf <span class="muted small">(bester Preis zuerst)</span></div></div>
+      ${rows}
+    </div>
+    <details class="fold card-fold" ${servicesPlanned ? 'open' : ''}><summary>Dienstleistungen <span class="fold-count">· ${services.length}${servicesPlanned ? ' · geplant' : ''}</span></summary>
+      <div class="fold-body">
+      ${serviceRows ? `<table><thead><tr><th>Anbieter</th><th>Leistung</th><th>Menge</th></tr></thead><tbody>${serviceRows}</tbody></table>` : '<p class="empty">Keine Dienstleistungen.</p>'}
+      ${E ? `<p><button class="btn ghost" data-action="new-service">+ Dienstleistung</button></p>` : ''}</div>
+    </details>
+    ${inactive.length ? `<details class="fold card-fold"><summary>Inaktive Händler & Dienste <span class="fold-count">· ${inactive.length}</span></summary><div class="fold-body"><ul>
+      ${inactive.map(x => `<li>${E ? `<button class="linkish" data-action="${x.kind === 'dienst' ? 'edit-service' : 'edit-trader'}" data-id="${x.id}">${esc(x.provider)}</button>` : esc(x.provider)} – ${esc(x.name)}</li>`).join('')}</ul></div></details>` : ''}`;
+}
+function updateLedger() {
+  const box = $('#ledger'); if (!box) return;
+  let out = 0, inc = 0; const delta = {};
+  document.querySelectorAll('[data-plan]').forEach(inp => {
+    const q = Math.max(0, Math.floor(Number(inp.value) || 0)); if (!q) return;
+    const sv = db.services.find(x => x.id === inp.dataset.plan);
+    out += Number(sv.input?.dukaten || 0) * q; inc += Number(sv.output?.dukaten || 0) * q;
+    for (const [k, v] of Object.entries(sv.input || {})) if (k !== 'dukaten') delta[k] = (delta[k] || 0) - v * q;
+    for (const [k, v] of Object.entries(sv.output || {})) if (k !== 'dukaten') delta[k] = (delta[k] || 0) + v * q;
+  });
+  const set = (k, v) => box.querySelector(`[data-sum=${k}]`).textContent = v;
+  set('out', fmt(out) + ' D'); set('in', fmt(inc) + ' D');
+  const net = inc - out; set('net', (net > 0 ? '+' : '') + fmt(net) + ' D');
+  box.querySelector('[data-sum=net]').className = net < 0 ? 'neg' : net > 0 ? 'pos' : '';
+  const after = amounts().dukaten - out + inc; set('after', fmt(after) + ' D');
+  box.querySelector('[data-sum=after]').className = after < 0 ? 'neg' : '';
+  document.querySelectorAll('[data-delta]').forEach(el => {
+    const d = delta[el.dataset.delta] || 0;
+    el.textContent = d ? `${d > 0 ? '+' : ''}${fmt(d)} geplant` : '';
+    el.className = 'good-delta ' + (d > 0 ? 'pos' : d < 0 ? 'neg' : '');
+  });
+}
+function plansDirty() {
+  return [...document.querySelectorAll('[data-plan]')].some(inp => Math.max(0, Math.floor(Number(inp.value) || 0)) !== plannedQty(inp.dataset.plan));
 }
 
 /* ---------------------------------------------------------------------
@@ -536,21 +797,19 @@ function renderReport(r) {
     <h2>Quartalsbericht ${qLabel(r.year, r.quarter)}</h2>
     <div class="sub">${esc(d.title || DEFAULT_TITLE)} · ${MONTHS[r.quarter - 1]}</div>
     <h3>Bauwesen</h3>
-    ${li(d.construction, c => `<li><strong>${esc(c.name)}</strong>: ${c.done ? `fertiggestellt – jetzt <em>${esc(c.level_name)}</em>` : c.idle ? `<span class="neg">Baustelle ruhte – kein Bautrupp eingeteilt</span> (offen: ${esc(c.left_text)})` : `Bau an „${esc(c.level_name)}“ – gearbeitet haben ${esc(c.worked_text)}, noch offen: ${esc(c.left_text)}`}</li>`)}
-    ${d.started?.length ? `<p class="small">Neu begonnen: ${d.started.map(esc).join(', ')}</p>` : ''}
+    ${li(d.construction, c => `<li><strong>${esc(c.name)}</strong>: ${c.done ? `${c.repair === false ? 'fertig gebaut' : c.repair ? 'repariert – jetzt intakt' : `fertiggestellt – jetzt <em>${esc(c.level_name)}</em>`}${c.staff_text ? ` (${esc(c.staff_text)})` : ''}` : c.idle ? `<span class="neg">Arbeit ruhte – kein Bautrupp eingeteilt</span> (offen: ${esc(c.left_text)})` : `${c.repair === false ? 'Bau' : 'Reparatur'} – gearbeitet haben ${esc(c.worked_text)}, noch offen: ${esc(c.left_text)}`}</li>`)}
+    ${d.started?.length ? `<p class="small">Begonnen: ${d.started.map(esc).join(', ')}</p>` : ''}
     <h3>Erträge der Betriebe</h3>
-    ${li(d.production, p => `<li><strong>${esc(p.name)}</strong> (${esc(p.level_name)}): ${p.ok ? `${esc(p.production_text)}${p.upkeep_text && p.upkeep_text !== '—' ? ` <span class="muted">bei Verbrauch von ${esc(p.upkeep_text)}</span>` : ''}` : `<span class="neg">${esc(p.reason)}</span>`}</li>`)}
-    <h3>Verkäufe</h3>
-    ${li(d.sales, tradeLine)}
-    <h3>Aufträge an Dienstleister</h3>
-    ${li(d.orders, tradeLine)}
+    ${li(d.production, p => `<li><strong>${esc(p.name)}</strong>${p.level_name ? ` (${esc(p.level_name)})` : ''}: ${p.ok ? `${esc(p.production_text)}${p.staffing ? ` <span class="muted">– ${esc(p.staffing)}</span>` : ''}${p.standard_text ? ` <span class="muted">(Standard: ${esc(p.standard_text)})</span>` : ''}${p.upkeep_text && p.upkeep_text !== '—' ? ` <span class="muted">bei Verbrauch von ${esc(p.upkeep_text)}</span>` : ''}` : `<span class="neg">${esc(p.reason)}</span>`}</li>`)}
+    ${d.sales?.length ? `<h3>Verkäufe</h3>${li(d.sales, tradeLine)}` : ''}
+    ${d.orders?.length ? `<h3>Einkäufe & Dienstleistungen</h3>${li(d.orders, tradeLine)}` : ''}
     ${d.wages?.length ? `<h3>Löhne</h3>${li(d.wages, w => `<li>${esc(w.name)}: ${fmt(w.amount)} Dukaten</li>`)}` : ''}
     <h3>Buchungen & Ereignisse</h3>
     ${li(d.journal, j => `<li><span class="badge paused">${esc(kindLabel(j.kind))}</span> ${esc(j.text)}${j.changes_text ? ` <span class="small muted">(${esc(j.changes_text)})</span>` : ''}</li>`)}
     ${d.warnings?.length ? `<h3>Hinweise</h3><ul>${d.warnings.map(w => `<li class="neg">${esc(w)}</li>`).join('')}</ul>` : ''}
     <h3>Ressourcen</h3>
     <table><thead><tr><th>Ressource</th><th class="num">Quartalsbeginn</th><th class="num">Quartalsende</th><th class="num">Veränderung</th></tr></thead><tbody>${resRows}</tbody></table>
-    <h3>Arbeitskräfte</h3>
+    <h3>Einwohner</h3>
     <table><thead><tr><th>Bereich</th><th class="num">Bestand</th><th class="num">Veränderung</th><th class="num">Eingesetzt</th><th class="num">Frei</th></tr></thead><tbody>${wRows}</tbody></table>
   </article>`;
 }
@@ -562,16 +821,16 @@ function viewAdmin() {
   const E = canEdit(), g = game();
   if (!E) return `<h2>Verwaltung</h2><p class="empty">Bitte anmelden, um Stammdaten zu bearbeiten.</p>`;
   const res = [...db.resources].sort(bySort).map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.unit || '')}</td><td class="num">${fmt(r.amount)}</td>
-    <td><button class="linkish" data-action="edit-resource" data-id="${esc(r.key)}">bearbeiten</button></td></tr>`).join('');
+    <td><button class="linkish small" data-action="edit-resource" data-id="${esc(r.key)}">bearbeiten</button></td></tr>`).join('');
   const cats = [...db.worker_categories].sort(bySort).map(c => `<tr><td>${esc(c.name)}</td><td class="num">${fmt(c.total)}</td><td class="num">${fmt(c.wage)}</td>
-    <td><button class="linkish" data-action="edit-category" data-id="${esc(c.key)}">bearbeiten</button></td></tr>`).join('');
+    <td><button class="linkish small" data-action="edit-category" data-id="${esc(c.key)}">bearbeiten</button></td></tr>`).join('');
   return `<div class="grid two">
     <section class="card"><div class="card-head"><h2>Ressourcen</h2><button class="btn" data-action="new-resource">Neu</button></div>
       <table><thead><tr><th>Name</th><th>Einheit</th><th class="num">Bestand</th><th></th></tr></thead><tbody>${res}</tbody></table>
       <p class="hint">Bestände ändern sich über Buchungen (Übersicht), damit alles im Quartalsbericht auftaucht.</p></section>
-    <section class="card"><div class="card-head"><h2>Arbeitskräfte-Bereiche</h2><button class="btn" data-action="new-category">Neu</button></div>
+    <section class="card"><div class="card-head"><h2>Bereiche der Einwohner</h2><button class="btn" data-action="new-category">Neu</button></div>
       <table><thead><tr><th>Bereich</th><th class="num">Anzahl</th><th class="num">Lohn/Qu.</th><th></th></tr></thead><tbody>${cats}</tbody></table>
-      <p class="hint">Lohn = Dukaten je Arbeitskraft und Quartal (0 = keine Lohnkosten). Die Anzahl änderst du über „Personal ändern“.</p></section>
+      <p class="hint">Lohn = Dukaten je Einwohner und Quartal (0 = keine Lohnkosten). Die Anzahl änderst du über Ereignisse im Reiter Einwohner.</p></section>
     <section class="card"><h2>Spiel</h2>
       <dl class="kv"><dt>Titel</dt><dd>${esc(g.title)}</dd><dt>Aktuell</dt><dd>${qLabel(g.year, g.quarter)}</dd></dl>
       <div class="actions"><button class="btn" data-action="edit-game">Titel / Datum ändern</button>
@@ -589,6 +848,13 @@ function viewAdmin() {
 async function addJournal(kind, text, changes = {}) {
   const g = game();
   await put('journal', { id: uid(), year: g.year, quarter: g.quarter, kind, text, changes, created_at: new Date().toISOString() });
+}
+async function changePeople(pop) {
+  const rows = Object.entries(pop).map(([k, v]) => { const c = db.worker_categories.find(x => x.key === k); return { ...c, total: c.total + v }; });
+  if (!rows.length) return;
+  await put('worker_categories', rows);
+  const freed = releaseExcess();
+  if (freed.length) { await put('buildings', freed); toast('Zuordnungen angepasst, weil Einwohner fehlen: ' + freed.map(b => b.name).join(', ')); }
 }
 async function changeResources(delta) {
   const rows = [];
@@ -634,18 +900,86 @@ const actions = {
   },
   async logout() { await store.sb.auth.signOut(); },
 
-  booking() {
-    const opts = [...db.resources].sort(bySort);
-    modal('Buchung / Ereignis', `
-      <label>Beschreibung</label><input name="text" placeholder="z. B. Steuern der Bauern, Geschenk des Grafen, Unwetter …" required>
-      <div class="form-row">${opts.map(r => `<div><label>${esc(r.name)}</label><input name="r_${esc(r.key)}" inputmode="decimal" placeholder="±0"></div>`).join('')}</div>
-      <p class="hint">Positive Zahlen = Zugang, negative = Abgang. Ohne Zahlen wird nur eine Notiz ins Journal geschrieben.</p>`, {
+  'people-event'() { actions.booking(true); },
+  async 'save-staff'() {
+    const rows = new Map();
+    document.querySelectorAll('[data-staff]').forEach(inp => {
+      const v = Number(inp.value);
+      if (inp.value === '' || !Number.isInteger(v) || v < 0) throw new Error('Bitte nur ganze Zahlen ab 0 eintragen.');
+      if (v > Number(inp.max)) throw new Error(`Höchstens ${inp.max} möglich (${catName(inp.dataset.cat)}).`);
+      const b = db.buildings.find(x => x.id === inp.dataset.staff);
+      const row = rows.get(b.id) || { ...b, staff: { ...(b.staff || {}) }, assigned: { ...b.assigned } };
+      row[inp.dataset.field][inp.dataset.cat] = v; rows.set(b.id, row);
+    });
+    const list = db.buildings.map(b => rows.get(b.id) || b);
+    const tmp = allocation(null, list);
+    const over = Object.entries(tmp.free).filter(([, f]) => f < 0).map(([k, f]) => `${catName(k)}: ${-f} zu viel`);
+    if (over.length) throw new Error('Mehr zugeordnet als Einwohner da sind – ' + over.join(', '));
+    const changed = [...rows.values()].map(r => ({ ...r, staff: clean(r.staff), assigned: clean(r.assigned) }))
+      .filter(r => { const o = db.buildings.find(b => b.id === r.id); return JSON.stringify(clean(o.staff)) !== JSON.stringify(r.staff) || JSON.stringify(clean(o.assigned)) !== JSON.stringify(r.assigned); });
+    await put('buildings', changed);
+    toast(changed.length ? 'Zuordnung übernommen.' : 'Keine Änderungen.'); render();
+  },
+  async 'auto-staff'() {
+    const rows = [];
+    for (const b of [...db.buildings].filter(operating).sort(bySort)) {
+      const staff = autoStaff(b);
+      if (JSON.stringify(staff) !== JSON.stringify(clean(b.staff))) { const row = { ...b, staff }; rows.push(row); await put('buildings', row); }
+    }
+    toast(rows.length ? 'Freie Einwohner verteilt.' : 'Nichts zu verteilen.'); render();
+  },
+  staff(id) {
+    const b = db.buildings.find(x => x.id === id), need = levelOf(b, b.level)?.workers || {}, free = allocation(b.id).free;
+    const rows = Object.entries(need).filter(([, n]) => Number(n)).map(([k, n]) => {
+      const max = Math.min(n, Math.max(0, free[k] ?? 0));
+      return `<tr><td>${esc(catName(k))}</td><td class="num">${fmt(n)}</td><td class="num">${fmt(Math.max(0, free[k] ?? 0))}</td>
+        <td style="width:7rem"><input name="s_${esc(k)}" type="number" min="0" max="${max}" value="${Math.min(Number(b.staff?.[k] || 0), max)}"></td></tr>`;
+    }).join('');
+    modal(`Einwohner zuordnen: ${b.name}`, `<table class="inline-table"><thead><tr><th>Bereich</th><th class="num">Bedarf</th><th class="num">Verfügbar</th><th>Zugeordnet</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="hint">Weniger als der Bedarf ist möglich – dann gibt es anteilig weniger Ertrag.</p>`, {
+      onSubmit: async f => {
+        const staff = {};
+        for (const [k, n] of Object.entries(need)) {
+          if (!Number(n)) continue;
+          const v = Math.floor(num(f, 's_' + k, 0)), max = Math.min(n, Math.max(0, free[k] ?? 0));
+          if (!(v >= 0) || v > max) throw new Error(`${catName(k)}: höchstens ${max}.`);
+          if (v) staff[k] = v;
+        }
+        await put('buildings', { ...b, staff });
+      } });
+  },
+  booking(people = false) {
+    const opts = [...db.resources].sort(bySort), cats = [...db.worker_categories].sort(bySort);
+    const resFields = `<details class="fold" data-fold="r"><summary>Ressourcenänderung <span class="fold-count"></span></summary>
+      <div class="form-row">${opts.map(r => `<div><label>${esc(r.name)} <span class="muted small">(${fmt(r.amount)})</span></label><input name="r_${esc(r.key)}" inputmode="decimal" placeholder="±0"></div>`).join('')}</div></details>`;
+    const popFields = `<details class="fold" data-fold="p"><summary>Einwohner <span class="fold-count"></span></summary>
+      <div class="form-row">${cats.map(c => `<div><label>${esc(c.name)} <span class="muted small">(${fmt(c.total)})</span></label><input name="p_${esc(c.key)}" type="number" step="1" placeholder="±0"></div>`).join('')}</div></details>`;
+    modal(people ? 'Zuzug / Ereignis' : 'Buchung / Ereignis', `
+      <label>Beschreibung</label>
+      <textarea name="text" rows="3" required placeholder="${people ? 'Was ist geschehen? z. B. Flüchtlinge aus dem Nachbarlehen, Seuche, Hochzeit im Dorf …' : 'Was ist geschehen? z. B. Steuern der Bauern, Geschenk des Grafen, Unwetter …'}"></textarea>
+      ${resFields}${popFields}
+      <p class="hint">Zum Aufklappen anklicken. Positive Zahlen = Zugang, negative = Abgang, in Klammern steht der aktuelle Bestand. Neue Einwohner sind zunächst frei. Ohne Zahlen wird nur eine Notiz ins Journal geschrieben.</p>`, {
+      onOpen: f => {
+        f.elements.text.focus();
+        const upd = () => f.querySelectorAll('details.fold').forEach(d => {
+          const n = [...d.querySelectorAll('input')].filter(i => Number(String(i.value).replace(',', '.'))).length;
+          d.querySelector('.fold-count').textContent = n ? `· ${n} ${n === 1 ? 'Änderung' : 'Änderungen'}` : '';
+        });
+        f.addEventListener('input', upd);
+      },
       submitLabel: 'Verbuchen', onSubmit: async f => {
         const text = val(f, 'text'); if (!text) throw new Error('Bitte eine Beschreibung angeben.');
-        const delta = {};
+        const delta = {}, pop = {};
         for (const r of opts) { const v = num(f, 'r_' + r.key, 0); if (isNaN(v)) throw new Error(`Ungültige Zahl bei ${r.name}`); if (v) delta[r.key] = v; }
+        for (const c of cats) {
+          const v = num(f, 'p_' + c.key, 0);
+          if (!Number.isInteger(v)) throw new Error(`Bitte ganze Zahlen bei ${c.name}.`);
+          if (c.total + v < 0) throw new Error(`${c.name} hat nur ${c.total} Einwohner.`);
+          if (v) pop[c.key] = v;
+        }
         await changeResources(delta);
-        await addJournal(isEmptyMap(delta) ? 'notiz' : 'buchung', text, { resources: delta });
+        await changePeople(pop);
+        await addJournal(isEmptyMap(delta) && isEmptyMap(pop) ? 'notiz' : (isEmptyMap(pop) ? 'buchung' : 'einwohner'), text, { resources: delta, workers: pop });
         toast('Verbucht.');
       } });
   },
@@ -653,7 +987,7 @@ const actions = {
   personnel() {
     const cats = [...db.worker_categories].sort(bySort);
     const opt = cats.map(c => `<option value="${esc(c.key)}">${esc(c.name)} (${c.total})</option>`).join('');
-    modal('Personal ändern', `
+    modal('Umschulen / Personal', `
       <label>Art</label><select name="mode">
         <option value="move">Umschulen / umsetzen (von → nach)</option>
         <option value="add">Zuzug / Anwerbung</option>
@@ -672,14 +1006,14 @@ const actions = {
         const w = {};
         if (mode === 'move') {
           if (from === to) throw new Error('Von und Nach sind gleich.');
-          if (C(from).total < n) throw new Error(`${C(from).name} hat nur ${C(from).total} Arbeitskräfte.`);
+          if (C(from).total < n) throw new Error(`${C(from).name} hat nur ${C(from).total} Einwohner.`);
           w[from] = -n; w[to] = n;
         } else if (mode === 'add') w[from] = n;
-        else { if (C(from).total < n) throw new Error(`${C(from).name} hat nur ${C(from).total} Arbeitskräfte.`); w[from] = -n; }
-        await put('worker_categories', Object.entries(w).map(([k, v]) => ({ ...C(k), total: C(k).total + v })));
+        else { if (C(from).total < n) throw new Error(`${C(from).name} hat nur ${C(from).total} Einwohner.`); w[from] = -n; }
+        await changePeople(w);
         const res = cost ? { dukaten: -cost } : {};
         if (cost) await changeResources(res);
-        const label = { move: `${n} von ${C(from).name} nach ${C(to).name} umgesetzt`, add: `${n} neue Arbeitskräfte (${C(from).name})`, remove: `${n} Arbeitskräfte verloren (${C(from).name})` }[mode];
+        const label = { move: `${n} von ${C(from).name} nach ${C(to).name} umgesetzt`, add: `${n} neue Einwohner (${C(from).name})`, remove: `${n} Einwohner verloren (${C(from).name})` }[mode];
         await addJournal('personal', val(f, 'text') ? `${val(f, 'text')} – ${label}` : label, { workers: w, resources: res });
         toast('Personal angepasst.');
       } });
@@ -693,23 +1027,22 @@ const actions = {
   },
 
   build(id) {
-    const b = db.buildings.find(x => x.id === id), nl = levelOf(b, b.level + 1);
-    if (!nl) return;
+    const b = db.buildings.find(x => x.id === id), nl = levelOf(b, 1);
+    if (!nl || b.level >= 1) return;
     const R = amounts();
     if (!affordable(R, nl.cost)) return toast('Es fehlen: ' + missing(R, nl.cost), true);
     const free = allocation(b.id).free;
-    const left = clean(nl.work);
-    modal(`${b.level === 0 ? 'Bau' : 'Ausbau'}: ${b.name}`, `
-      <p>Ziel: <strong>${esc(nl.name)}</strong> (Stufe ${b.level + 1})</p>
+    const left = clean(nl.work), what = repairs(b) ? 'Reparatur' : 'Bau';
+    modal(`${what}: ${b.name}`, `
       <dl class="kv"><dt>Kosten (sofort)</dt><dd>${mapText(nl.cost)}</dd><dt>Benötigte Arbeiter</dt><dd>${mapText(nl.work, catName)}</dd></dl>
       ${isEmptyMap(left) ? '<p class="small">Keine Arbeiter nötig – wird zum Quartalsende fertig.</p>' : `<h3>Bautrupp für dieses Quartal</h3>${crewFields({}, left, free)}`}
-      ${b.level >= 1 ? '<p class="small muted">Während des Ausbaus ruht der Betrieb.</p>' : ''}`, {
-      submitLabel: 'Bau beginnen', onSubmit: async f => {
+      ${hasUse(b.levels[0]) ? '<p class="small muted">Die Ruine bleibt während der Reparatur nutzbar.</p>' : ''}`, {
+      submitLabel: `${what} beginnen`, onSubmit: async f => {
         const assigned = readCrew(f, left, free);
         await changeResources(scale(nl.cost, -1));
-        await put('buildings', { ...b, status: 'im_bau', target_level: b.level + 1, work_left: left, assigned });
-        await addJournal('bau', `Baubeginn: ${b.name} → ${nl.name}`, { resources: scale(nl.cost, -1) });
-        toast('Bau begonnen.');
+        await put('buildings', { ...b, status: 'im_bau', target_level: 1, work_left: left, assigned });
+        await addJournal('bau', `${repairs(b) ? 'Reparatur begonnen' : 'Baubeginn'}: ${b.name}`, { resources: scale(nl.cost, -1) });
+        toast(`${what} begonnen.`);
       } });
   },
 
@@ -722,21 +1055,45 @@ const actions = {
 
   async 'cancel-build'(id) {
     const b = db.buildings.find(x => x.id === id), tl = levelOf(b, b.target_level);
-    if (!confirm(`Bau an „${b.name}“ abbrechen?\nDie Hälfte der Baukosten wird zurückerstattet (abgerundet), die geleistete Arbeit ist verloren.`)) return;
+    if (!confirm(`${repairs(b) ? 'Reparatur' : 'Bau'} an „${b.name}“ abbrechen?\nDie Hälfte der Baukosten wird zurückerstattet (abgerundet), die geleistete Arbeit ist verloren.`)) return;
     const refund = Object.fromEntries(Object.entries(tl?.cost || {}).map(([k, v]) => [k, Math.floor(v / 2)]));
     await changeResources(refund);
     await put('buildings', { ...b, status: 'normal', target_level: null, work_left: {}, assigned: {} });
-    await addJournal('bau', `Bau abgebrochen: ${b.name}`, { resources: refund });
+    await addJournal('bau', `${repairs(b) ? 'Reparatur' : 'Bau'} abgebrochen: ${b.name}`, { resources: refund });
     render();
   },
 
   async 'toggle-pause'(id) {
     const b = db.buildings.find(x => x.id === id);
-    await put('buildings', { ...b, paused: !b.paused });
-    await addJournal('notiz', `${b.name} ${b.paused ? 'wieder in Betrieb genommen' : 'stillgelegt'}`);
+    const row = { ...b, paused: !b.paused, staff: {} };
+    if (!row.paused) row.staff = autoStaff(row);
+    await put('buildings', row);
+    await addJournal('notiz', `${b.name} ${b.paused ? 'wieder in Gebrauch genommen' : 'stillgelegt'}`);
     render();
   },
 
+  async 'save-yields'() {
+    const byB = {};
+    document.querySelectorAll('[data-yield]').forEach(inp => {
+      const v = Number(String(inp.value).replace(',', '.'));
+      if (inp.value === '' || isNaN(v) || v < 0) throw new Error('Bitte nur Zahlen ab 0 eintragen.');
+      (byB[inp.dataset.yield] ||= {})[inp.dataset.res] = v;
+    });
+    const rows = [];
+    for (const [id, m] of Object.entries(byB)) {
+      const b = db.buildings.find(x => x.id === id), std = staffedYield(b);
+      const same = Object.keys({ ...std, ...m }).every(k => Number(m[k] ?? 0) === Number(std[k] ?? 0));
+      const next = same ? null : m;
+      if (JSON.stringify(next) !== JSON.stringify(b.prod_override)) rows.push({ ...b, prod_override: next });
+    }
+    await put('buildings', rows);
+    toast(rows.length ? 'Erträge übernommen.' : 'Keine Änderungen.');
+    render();
+  },
+  async 'reset-yields'() {
+    const rows = db.buildings.filter(b => b.prod_override).map(b => ({ ...b, prod_override: null }));
+    await put('buildings', rows); toast('Alle Erträge auf Standard.'); render();
+  },
   'new-building'() { buildingForm(null); },
   'edit-building'(id) { buildingForm(db.buildings.find(x => x.id === id)); },
 
@@ -760,10 +1117,27 @@ const actions = {
       } });
   },
   async 'cancel-order'(id) { await del('orders', id); render(); },
+  async 'save-plans'() {
+    const g = game(), adds = [], dels = [];
+    for (const inp of document.querySelectorAll('[data-plan]')) {
+      const sv = db.services.find(x => x.id === inp.dataset.plan);
+      const raw = String(inp.value).trim(), q = raw === '' ? 0 : Number(raw);
+      if (!Number.isInteger(q) || q < 0) throw new Error(`${sv.provider}: bitte eine ganze Zahl ab 0 eintragen.`);
+      if (sv.max_per_quarter && q > sv.max_per_quarter) throw new Error(`${sv.provider}: höchstens ${sv.max_per_quarter} pro Quartal.`);
+      const old = plannedOrders().filter(o => o.service_id === sv.id);
+      if (q === old.reduce((a, o) => a + o.quantity, 0)) continue;
+      dels.push(...old.map(o => o.id));
+      if (q) adds.push({ id: uid(), year: g.year, quarter: g.quarter, service_id: sv.id, quantity: q, status: 'geplant', note: '', created_at: old[0]?.created_at || new Date().toISOString() });
+    }
+    if (dels.length) await del('orders', dels);
+    if (adds.length) await put('orders', adds);
+    toast(dels.length || adds.length ? 'Handel für dieses Quartal geplant.' : 'Keine Änderungen.');
+    render();
+  },
+  'new-trader'(_, el) { traderForm(null, el?.dataset.kind || 'einkauf', el?.dataset.res); },
+  'edit-trader'(id) { const sv = db.services.find(x => x.id === id); traderForm(sv, sv.kind); },
   'new-service'() { serviceForm(null); },
   'edit-service'(id) { serviceForm(db.services.find(x => x.id === id)); },
-  'new-sale'() { saleForm(null); },
-  'edit-sale'(id) { saleForm(db.services.find(x => x.id === id)); },
 
   'open-report'(id) { openReportId = id; render(); },
 
@@ -825,97 +1199,78 @@ const actions = {
 };
 
 /* --- Formulare --- */
-function levelFieldset(l, i) {
-  const R = db.resources, W = db.worker_categories;
-  return `<fieldset data-level><legend data-idx></legend>
-    <label>Bezeichnung</label><input data-f="name" value="${esc(l.name)}" placeholder="${i === 0 ? 'z. B. Ruine, Nicht gebaut' : 'z. B. Kornspeicher'}">
-    <div data-build>
-      <div class="form-row"><div><label>Baukosten</label><input data-f="cost" value="${esc(mapToInput(l.cost, R))}" placeholder="Dukaten: 60, Bretter: 30"></div>
-      <div><label>Benötigte Arbeiter zum Bauen</label><input data-f="work" value="${esc(mapToInput(l.work, W))}" placeholder="Handwerk und Bauwesen: 10"></div></div>
-      <div class="form-row"><div><label>Arbeiter im Betrieb</label><input data-f="workers" value="${esc(mapToInput(l.workers, W))}" placeholder="leer = keine"></div>
-      <div><label>Verbrauch pro Quartal</label><input data-f="upkeep" value="${esc(mapToInput(l.upkeep, R))}" placeholder="leer = keiner"></div>
-      <div><label>Ertrag pro Quartal</label><input data-f="production" value="${esc(mapToInput(l.production, R))}" placeholder="leer = keiner"></div></div>
-      <p class="row" style="margin:.4rem 0 0"><button type="button" class="linkish" data-remove-level>Diese Stufe entfernen</button></p>
-    </div>
-  </fieldset>`;
-}
-
-function buildingForm(b) {
-  const isNew = !b;
-  b = b || B('', '', 0, [L('Nicht gebaut'), L('')], { sort: (Math.max(0, ...db.buildings.map(x => x.sort || 0)) + 1) });
+function buildingForm(b, asNew = false) {
+  const isNew = !b || asNew;
+  b = b || B('', '', 0, [L('Nicht gebaut', { kind: 'neu' }), L('Intakt')], { sort: (Math.max(0, ...db.buildings.map(x => x.sort || 0)) + 1) });
   const cats = [...new Set([...CATEGORIES, ...db.buildings.map(x => x.category).filter(Boolean)])];
-  const building = b.status === 'im_bau';
+  const R = db.resources, W = db.worker_categories;
+  const z = b.levels[0] || {}, it = b.levels[1] || {};
+  const state = b.level >= 1 ? 'intakt' : (z.kind === 'neu' ? 'neu' : 'ruine');
+  const busy = b.status === 'im_bau';
+  const field = (key, label, map, list, ph = 'leer = keine') => `<div><label>${label}</label><input name="${key}" value="${esc(mapToInput(map, list))}" placeholder="${ph}"></div>`;
   modal(isNew ? 'Gebäude hinzufügen' : `Bearbeiten: ${b.name}`, `
     <div class="form-row"><div><label>Name</label><input name="name" value="${esc(b.name)}" placeholder="z. B. Kornspeicher am Markt" required></div>
     <div><label>Kategorie</label><input name="category" list="cat-list" value="${esc(b.category)}" placeholder="z. B. Lager"><datalist id="cat-list">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
-    <div><label>Aktueller Zustand</label><select name="level" ${building ? 'disabled' : ''}></select></div></div>
-    <p class="hint">Kategorie frei wählbar – Vorschläge: ${CATEGORIES.join(', ')}. Mengen als „Name: Zahl“, mehrere mit Komma. Ressourcen: ${db.resources.map(r => esc(r.name)).join(', ')}. Arbeitsbereiche: ${db.worker_categories.map(c => esc(c.name)).join(', ')}.</p>
-    <div data-levels>${b.levels.map(levelFieldset).join('')}</div>
-    <p class="row"><button type="button" class="btn" data-add-level>Weitere Ausbaustufe</button></p>
+    <div><label>Zustand</label><select name="state" ${busy ? 'disabled' : ''}>
+      <option value="intakt" ${state === 'intakt' ? 'selected' : ''}>Intakt</option>
+      <option value="ruine" ${state === 'ruine' ? 'selected' : ''}>Ruine</option>
+      <option value="neu" ${state === 'neu' ? 'selected' : ''}>Noch nicht gebaut</option></select></div></div>
+    <p class="hint">Mengen als „Name: Zahl“, mehrere mit Komma. Ressourcen: ${R.map(r => esc(r.name)).join(', ')}. Bereiche: ${W.map(c => esc(c.name)).join(', ')}.</p>
+
+    <fieldset><legend>Im intakten Zustand</legend>
+      <div class="form-row">${field('i_workers', 'Arbeiter im Betrieb', it.workers, W)}${field('i_upkeep', 'Verbrauch pro Quartal', it.upkeep, R, 'leer = keiner')}${field('i_production', 'Ertrag pro Quartal', it.production, R, 'leer = keiner')}</div>
+    </fieldset>
+
+    <fieldset data-show="ruine neu"><legend data-build-title>Bau / Reparatur</legend>
+      <div class="form-row">${field('i_cost', 'Kosten', it.cost, R, 'Dukaten: 60, Baumstämme: 10')}${field('i_work', 'Benötigte Arbeiter', it.work, W, 'Handwerk und Bauwesen: 10')}</div>
+    </fieldset>
+
+    <fieldset data-show="ruine"><legend>Nutzung als Ruine</legend>
+      <label class="check"><input type="checkbox" name="usable" ${z.usable || hasUse(z) ? 'checked' : ''}> Die Ruine ist schon nutzbar (z. B. als Lager)</label>
+      <div class="form-row" data-usable>${field('r_workers', 'Arbeiter', z.workers, W)}${field('r_upkeep', 'Verbrauch pro Quartal', z.upkeep, R, 'leer = keiner')}${field('r_production', 'Ertrag pro Quartal', z.production, R, 'leer = keiner')}</div>
+      <p class="hint" data-usable>Optional – z. B. ein halb verfallener Steinbruch, der schon etwas liefert. Leer lassen, wenn die Ruine nur so genutzt wird.</p>
+    </fieldset>
+
     <div class="form-row"><div><label>Notizen</label><input name="notes" value="${esc(b.notes || '')}"></div>
     <div style="max-width:9rem"><label>Reihenfolge</label><input name="sort" type="number" value="${b.sort ?? 0}"></div></div>
     ${isNew ? '' : `<p class="row"><button type="button" class="btn" data-dup>Duplizieren</button><span class="spacer"></span><button type="button" class="btn danger" data-del>Gebäude entfernen</button></p>`}`, {
     wide: true,
     onOpen: f => {
-      const box = f.querySelector('[data-levels]');
-      const sel = f.elements.level;
-      const refresh = () => {
-        const sets = [...box.querySelectorAll('[data-level]')];
-        const prev = sel.value === '' ? b.level : Number(sel.value);
-        sets.forEach((fs, i) => {
-          fs.querySelector('[data-idx]').textContent = i === 0 ? 'Stufe 0 – Ausgangszustand (verfallen / nicht gebaut)' : `Stufe ${i}`;
-          fs.querySelector('[data-build]').hidden = i === 0;
-        });
-        sel.innerHTML = sets.map((fs, i) => `<option value="${i}">${i}: ${esc(fs.querySelector('[data-f=name]').value || (i ? 'Stufe ' + i : 'Ausgangszustand'))}</option>`).join('');
-        sel.value = String(Math.min(prev, sets.length - 1));
+      const upd = () => {
+        const st = f.elements.state.value;
+        f.querySelectorAll('[data-show]').forEach(el => el.hidden = !el.dataset.show.split(' ').includes(st));
+        f.querySelector('[data-build-title]').textContent = st === 'neu' ? 'Bau' : 'Reparatur';
+        f.querySelectorAll('[data-usable]').forEach(el => el.hidden = !f.elements.usable.checked);
       };
-      box.addEventListener('input', e => { if (e.target.matches('[data-f=name]')) refresh(); });
-      f.querySelector('[data-add-level]').onclick = () => { box.insertAdjacentHTML('beforeend', levelFieldset(L(''), box.children.length)); refresh(); };
-      box.addEventListener('click', e => {
-        if (!e.target.matches('[data-remove-level]')) return;
-        if (box.children.length <= 2) return toast('Mindestens Ausgangszustand und eine Stufe nötig.', true);
-        e.target.closest('[data-level]').remove(); refresh();
-      });
+      f.elements.state.onchange = upd; f.elements.usable.onchange = upd; upd();
       f.querySelector('[data-del]')?.addEventListener('click', async () => {
         if (!confirm(`„${b.name}“ endgültig entfernen?`)) return;
         await del('buildings', b.id); $('#modal').close(); render();
       });
       f.querySelector('[data-dup]')?.addEventListener('click', () => {
-        const copy = { ...JSON.parse(JSON.stringify(b)), id: uid(), name: b.name + ' (Kopie)', level: 0, status: 'normal', target_level: null, work_left: {}, assigned: {}, paused: false, sort: (b.sort || 0) + 1 };
-        $('#modal').close(); buildingForm(null); fillCopy(copy);
+        const copy = { ...JSON.parse(JSON.stringify(b)), id: uid(), name: b.name + ' (Kopie)', status: 'normal', target_level: null, work_left: {}, assigned: {}, staff: {}, prod_override: null, paused: false, sort: (b.sort || 0) + 1 };
+        $('#modal').close(); buildingForm(copy, true);
       });
-      refresh(); sel.value = String(b.level);
     },
     onSubmit: async f => {
       const name = val(f, 'name'); if (!name) throw new Error('Bitte einen Namen angeben.');
-      const levels = [...f.querySelectorAll('[data-level]')].map((fs, i) => {
-        const g = n => fs.querySelector(`[data-f="${n}"]`).value;
-        const lname = g('name').trim() || (i === 0 ? 'Nicht gebaut' : `Stufe ${i}`);
-        if (i === 0) return L(lname);
-        return L(lname, {
-          cost: parseMap(g('cost'), db.resources, `Stufe ${i}, Baukosten`),
-          work: parseMap(g('work'), db.worker_categories, `Stufe ${i}, Arbeiter zum Bauen`),
-          workers: parseMap(g('workers'), db.worker_categories, `Stufe ${i}, Arbeiter im Betrieb`),
-          upkeep: parseMap(g('upkeep'), db.resources, `Stufe ${i}, Verbrauch`),
-          production: parseMap(g('production'), db.resources, `Stufe ${i}, Ertrag`),
-        });
-      });
-      if (building && b.target_level >= levels.length) throw new Error('Die Stufe, die gerade gebaut wird, kann nicht entfernt werden.');
-      const row = { ...b, name, category: val(f, 'category'), notes: val(f, 'notes'), sort: Math.floor(num(f, 'sort', 0)), levels };
-      if (!building) row.level = Math.min(Number(val(f, 'level')), levels.length - 1);
+      const st = busy ? state : val(f, 'state');
+      const P = (k, list, what) => parseMap(val(f, k), list, what);
+      const usable = st === 'ruine' && f.elements.usable.checked;
+      const levels = [
+        st === 'neu' ? L('Nicht gebaut', { kind: 'neu' })
+          : L('Ruine', { kind: 'ruine', usable, ...(usable ? { workers: P('r_workers', W, 'Ruine, Arbeiter'), upkeep: P('r_upkeep', R, 'Ruine, Verbrauch'), production: P('r_production', R, 'Ruine, Ertrag') } : {}) }),
+        L('Intakt', { cost: P('i_cost', R, 'Kosten'), work: P('i_work', W, 'Benötigte Arbeiter'),
+          workers: P('i_workers', W, 'Arbeiter im Betrieb'), upkeep: P('i_upkeep', R, 'Verbrauch'), production: P('i_production', R, 'Ertrag') }),
+      ];
+      const row = { ...b, name, category: val(f, 'category'), notes: val(f, 'notes'), sort: Math.floor(num(f, 'sort', 0)), levels, level: st === 'intakt' ? 1 : 0 };
+      // Belegschaft an den (evtl. neuen) Bedarf anpassen
+      const need = levelOf(row, row.level)?.workers || {};
+      row.staff = operating(row) ? clean(Object.fromEntries(Object.entries(row.staff || {}).filter(([k]) => need[k]).map(([k, v]) => [k, Math.min(v, need[k])]))) : {};
+      if (operating(row) && (isNew || row.level !== b.level)) row.staff = autoStaff(row);
       await put('buildings', row);
-      if (isNew) await addJournal('notiz', `Gebäude erfasst: ${name}`);
+      if (isNew) await addJournal('notiz', `Gebäude erfasst: ${name} (${st === 'intakt' ? 'intakt' : st === 'ruine' ? 'Ruine' : 'noch nicht gebaut'})`);
     } });
-}
-/* Duplikat: neues Formular mit den Werten der Vorlage befüllen */
-function fillCopy(copy) {
-  const f = $('#modal form');
-  f.elements.name.value = copy.name; f.elements.category.value = copy.category; f.elements.notes.value = copy.notes || '';
-  f.elements.sort.value = copy.sort;
-  const box = f.querySelector('[data-levels]');
-  box.innerHTML = copy.levels.map(levelFieldset).join('');
-  box.dispatchEvent(new Event('input', { bubbles: true }));
-  box.querySelector('[data-f=name]').dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 function serviceForm(s) {
@@ -944,32 +1299,31 @@ function serviceForm(s) {
     } });
 }
 
-function saleForm(s) {
-  const isNew = !s;
+function traderForm(s, kind = 'einkauf', presetRes = null) {
+  const isNew = !s, buy = kind === 'einkauf';
   const goods = [...db.resources].filter(r => r.key !== 'dukaten').sort(bySort);
-  s = s || { id: uid(), kind: 'verkauf', provider: '', name: '', description: '', input: { [goods[0]?.key]: 1 }, output: { dukaten: 1 }, max_per_quarter: null, active: true, sort: 100 + db.services.length };
-  const [res] = Object.keys(s.input || {});
-  modal(isNew ? 'Abnehmer anlegen' : `Bearbeiten: ${s.name}`, `
-    <div class="form-row"><div><label>Abnehmer</label><input name="provider" value="${esc(s.provider)}" placeholder="z. B. Händler aus Ferdok" required></div>
+  const who = buy ? 'Händler' : 'Abnehmer';
+  s = s || { id: uid(), kind, provider: '', name: '', description: '', input: {}, output: {}, max_per_quarter: null, active: true, sort: (buy ? 0 : 100) + db.services.length };
+  const res = s.id && !isNew ? goodOf(s) : (presetRes || goods[0]?.key);
+  modal(isNew ? `${who} anlegen` : `${who}: ${s.provider}`, `
+    <div class="form-row"><div><label>${who}</label><input name="provider" value="${esc(s.provider)}" placeholder="${buy ? 'z. B. Holzhändler aus Ferdok' : 'z. B. Kornhändler im Nachbarlehen'}" required></div>
     <div><label>Ware</label><select name="res">${goods.map(r => `<option value="${esc(r.key)}" ${r.key === res ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div></div>
-    <div class="form-row"><div><label>Preis je Einheit (Dukaten)</label><input name="price" inputmode="decimal" value="${s.output?.dukaten ?? ''}" required></div>
+    <div class="form-row"><div><label>${buy ? 'Einkaufspreis' : 'Verkaufspreis'} je Stück (Dukaten)</label><input name="price" inputmode="decimal" value="${isNew ? '' : unitPrice(s)}" required></div>
     <div><label>Höchstmenge pro Quartal</label><input name="max" type="number" min="0" value="${s.max_per_quarter ?? ''}" placeholder="leer = unbegrenzt"></div>
     <div><label>Aktiv</label><select name="active"><option value="1" ${s.active ? 'selected' : ''}>Ja</option><option value="0" ${s.active ? '' : 'selected'}>Nein</option></select></div></div>
-    <div class="form-row"><div><label>Bezeichnung (optional)</label><input name="name" value="${esc(s.name)}" placeholder="wird sonst automatisch gesetzt"></div>
-    <div><label>Reihenfolge</label><input name="sort" type="number" value="${s.sort ?? 0}"></div></div>
-    <label>Notiz</label><input name="description" value="${esc(s.description || '')}" placeholder="z. B. kauft nur im Frühjahr">
-    <p class="hint">Preise kannst du jederzeit ändern, etwa bei Marktschwankungen. Für dieselbe Ware sind mehrere Abnehmer mit unterschiedlichen Preisen möglich.</p>
-    ${isNew ? '' : '<p class="row"><button type="button" class="btn danger" data-del>Abnehmer löschen</button></p>'}`, {
+    <label>Notiz</label><input name="description" value="${esc(s.description || '')}" placeholder="${buy ? 'z. B. liefert nur im Sommer' : 'z. B. kauft nur im Frühjahr'}">
+    <p class="hint">Preise kannst du jederzeit ändern, etwa bei Marktschwankungen. Für dieselbe Ware sind mehrere ${who} mit unterschiedlichen Preisen möglich. Inaktive ${who} verschwinden vom Markt.</p>
+    ${isNew ? '' : `<p class="row"><button type="button" class="btn danger" data-del>${who} löschen</button></p>`}`, {
     onOpen: f => f.querySelector('[data-del]')?.addEventListener('click', async () => {
-      if (!confirm(`„${s.name}“ löschen?`)) return; await del('services', s.id); $('#modal').close(); render();
+      if (!confirm(`„${s.provider}“ löschen?`)) return; await del('services', s.id); $('#modal').close(); render();
     }),
     onSubmit: async f => {
-      const provider = val(f, 'provider'); if (!provider) throw new Error('Bitte den Abnehmer angeben.');
+      const provider = val(f, 'provider'); if (!provider) throw new Error(`Bitte den ${who} angeben.`);
       const price = num(f, 'price', NaN); if (!(price > 0)) throw new Error('Bitte einen Preis größer als 0 angeben.');
       const r = val(f, 'res'), max = val(f, 'max');
-      await put('services', { ...s, kind: 'verkauf', provider, name: val(f, 'name') || `${resName(r)} verkaufen`, description: val(f, 'description'),
-        input: { [r]: 1 }, output: { dukaten: price }, max_per_quarter: max === '' || Number(max) === 0 ? null : Math.floor(Number(max)),
-        active: val(f, 'active') === '1', sort: Math.floor(num(f, 'sort', 0)) });
+      await put('services', { ...s, kind, provider, name: `${resName(r)} ${buy ? 'kaufen' : 'verkaufen'}`, description: val(f, 'description'),
+        input: buy ? { dukaten: price } : { [r]: 1 }, output: buy ? { [r]: 1 } : { dukaten: price },
+        max_per_quarter: max === '' || Number(max) === 0 ? null : Math.floor(Number(max)), active: val(f, 'active') === '1' });
     } });
 }
 
@@ -1041,13 +1395,17 @@ function computeQuarterEnd(d) {
   for (const b of [...d.buildings].sort(bySort)) {
     const inf = al.info[b.id]; if (!inf || inf.role !== 'betrieb') continue;
     const lv = levelOf(b, b.level) || {};
-    if (isEmptyMap(lv.production) && isEmptyMap(lv.upkeep)) continue;
-    const entry = { name: b.name, level_name: lv.name || '', ok: false };
-    if (!inf.ok) { entry.reason = 'Unterbesetzt – keine Produktion (fehlende Arbeitskräfte)'; rep.warnings.push(`${b.name} war unterbesetzt.`); }
-    else if (!affordable(R, lv.upkeep)) { entry.reason = 'Verbrauch nicht gedeckt – es fehlen ' + Object.entries(lv.upkeep).filter(([k, v]) => (R[k] ?? 0) < v).map(([k, v]) => `${fmt(v - (R[k] ?? 0))} ${rName(k)}`).join(', '); }
+    const f = inf.factor;
+    const yieldNow = b.prod_override || Object.fromEntries(Object.entries(lv.production || {}).map(([k, v]) => [k, Math.floor(Number(v) * f)]));
+    const upkeep = Object.fromEntries(Object.entries(lv.upkeep || {}).map(([k, v]) => [k, Math.ceil(Number(v) * (b.prod_override ? 1 : f))]));
+    if (isEmptyMap(lv.production) && isEmptyMap(lv.upkeep) && !b.prod_override) continue;
+    const entry = { name: b.name, level_name: b.level < 1 ? 'als Ruine' : '', ok: false, staffing: f < 1 ? `${Math.round(f * 100)} % besetzt` : '' };
+    if (f === 0 && !b.prod_override) { entry.reason = 'Keine Einwohner zugeordnet – keine Produktion'; rep.warnings.push(`${b.name} war nicht besetzt.`); }
+    else if (!affordable(R, upkeep)) { entry.reason = 'Verbrauch nicht gedeckt – es fehlen ' + Object.entries(upkeep).filter(([k, v]) => (R[k] ?? 0) < v).map(([k, v]) => `${fmt(v - (R[k] ?? 0))} ${rName(k)}`).join(', '); }
     else {
-      addTo(R, lv.upkeep, -1); addTo(R, lv.production, 1);
-      Object.assign(entry, { ok: true, production_text: mt(lv.production), upkeep_text: mt(lv.upkeep) });
+      addTo(R, upkeep, -1); addTo(R, yieldNow, 1);
+      Object.assign(entry, { ok: true, production_text: isEmptyMap(yieldNow) ? 'kein Ertrag' : mt(yieldNow), upkeep_text: mt(upkeep),
+        standard_text: (b.prod_override || f < 1) ? mt(lv.production) : '' });
     }
     rep.production.push(entry);
   }
@@ -1065,7 +1423,8 @@ function computeQuarterEnd(d) {
   // 5) Bautrupps arbeiten
   const cName = k => d.worker_categories.find(c => c.key === k)?.name || k;
   const ct = m => isEmptyMap(m) ? 'nichts' : Object.entries(m).filter(([, v]) => Number(v)).map(([k, v]) => `${fmt(v)} ${cName(k)}`).join(', ');
-  const buildings = d.buildings.map(b => ({ ...b, work_left: { ...b.work_left }, assigned: { ...b.assigned } }));
+  const buildings = d.buildings.map(b => ({ ...b, work_left: { ...b.work_left }, assigned: { ...b.assigned }, prod_override: null }));
+  const completed = [];
   for (const b of buildings.filter(b => b.status === 'im_bau').sort(bySort)) {
     const tl = levelOf(b, b.target_level) || {};
     const worked = {};
@@ -1075,23 +1434,34 @@ function computeQuarterEnd(d) {
     }
     b.work_left = clean(b.work_left);
     if (isEmptyMap(b.work_left)) {
-      rep.construction.push({ name: b.name, done: true, level_name: tl.name || 'Stufe ' + b.target_level });
-      Object.assign(b, { level: b.target_level, status: 'normal', target_level: null, work_left: {}, assigned: {} });
+      rep.construction.push({ name: b.name, done: true, repair: repairs(b) });
+      Object.assign(b, { level: b.target_level, status: 'normal', target_level: null, work_left: {}, assigned: {}, staff: {} });
+      completed.push(b);
     } else {
       // Bautrupp bleibt, aber nie mehr als noch nötig
       b.assigned = clean(Object.fromEntries(Object.entries(b.assigned).map(([k, a]) => [k, Math.min(a, b.work_left[k] || 0)])));
-      rep.construction.push({ name: b.name, done: false, idle: isEmptyMap(worked), level_name: tl.name || '', worked_text: ct(worked), left_text: ct(b.work_left) });
+      rep.construction.push({ name: b.name, done: false, repair: repairs(b), idle: isEmptyMap(worked), worked_text: ct(worked), left_text: ct(b.work_left) });
+    }
+  }
+
+  // fertige Gebäude mit freien Einwohnern besetzen
+  for (const b of completed) {
+    b.staff = autoStaff(b, buildings);
+    const need = levelOf(b, b.level)?.workers || {};
+    if (!isEmptyMap(need)) {
+      const fct = staffFactor(need, b.staff);
+      rep.construction.find(c => c.name === b.name && c.done).staff_text = fct >= 1 ? 'voll besetzt' : `${Math.round(fct * 100)} % besetzt – bitte Einwohner zuordnen`;
     }
   }
 
   // 6) Journal, Bestände, Bericht
   rep.journal = d.journal.filter(j => j.year === Y && j.quarter === Q).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
     .map(j => ({ kind: j.kind, text: j.text, changes_text: changesText(j.changes) }));
-  rep.started = d.journal.filter(j => j.year === Y && j.quarter === Q && j.kind === 'bau' && j.text.startsWith('Baubeginn')).map(j => j.text.replace('Baubeginn: ', ''));
+  rep.started = d.journal.filter(j => j.year === Y && j.quarter === Q && j.kind === 'bau' && /^(Baubeginn|Reparatur begonnen)/.test(j.text)).map(j => j.text.replace(/^(Baubeginn|Reparatur begonnen): /, ''));
   rep.start = g.start_snapshot && g.start_snapshot.resources ? g.start_snapshot : snapshotOf(d);
   const resources = d.resources.map(r => ({ ...r, amount: Math.round(R[r.key] * 100) / 100 }));
   rep.end = { resources: Object.fromEntries(resources.map(r => [r.key, r.amount])), workers: Object.fromEntries(d.worker_categories.map(c => [c.key, c.total])) };
-  rep.bound = al.bound;
+  rep.bound = al.bound; rep.ops = al.ops; rep.sites = al.sites;
   rep.names = { resources: Object.fromEntries(d.resources.map(r => [r.key, r.name])), workers: Object.fromEntries(d.worker_categories.map(c => [c.key, c.name])) };
   rep.undo = JSON.parse(JSON.stringify({ game: g, resources: d.resources, worker_categories: d.worker_categories, buildings: d.buildings, orders: d.orders.filter(o => o.year === Y && o.quarter === Q) }));
 
@@ -1110,7 +1480,7 @@ async function endQuarter() {
     await put('reports', out.report);
     await put('game', out.game);
   } catch (e) { toast(e.message, true); await reload(); return; }
-  openReportId = out.report.id; currentTab = 'reports';
+  openReportId = out.report.id; currentTab = 'reports'; history.pushState(null, '', '#' + SLUGS.reports);
   toast(`${qLabel(out.report.year, out.report.quarter)} abgeschlossen – willkommen in ${qLabel(out.game.year, out.game.quarter)}.`);
   render();
 }
@@ -1120,7 +1490,7 @@ async function endQuarter() {
    --------------------------------------------------------------------- */
 async function reload() {
   const loaded = await store.loadAll();
-  if (loaded) db = normalize(loaded);
+  if (loaded) { db = normalize(loaded); if (canEdit()) await migrateResources().catch(e => toast(e.message, true)); }
   else if (store.kind === 'local') { db = seedData(); store._save(); }
   else if (session) { const fresh = seedData(); await store.replaceAll(fresh); db = fresh; toast('Startdaten angelegt.'); }
   else {
@@ -1131,17 +1501,41 @@ async function reload() {
   render();
 }
 
+document.addEventListener('focusin', e => { if (e.target.matches('main input[type=number]')) e.target.select(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.closest('dialog')) return;
+  const act = e.target.matches('[data-plan]') ? 'save-plans' : e.target.matches('[data-yield]') ? 'save-yields' : e.target.matches('[data-staff]') ? 'save-staff' : null;
+  if (act) { e.preventDefault(); document.querySelector(`[data-action="${act}"]`)?.click(); }
+});
+document.addEventListener('input', e => {
+  if (e.target.matches('[data-plan]')) {
+    updateLedger();
+    const d = document.querySelector('[data-dirty]'); if (d) d.hidden = !plansDirty();
+    e.target.closest('.offer')?.classList.toggle('has-plan', Number(e.target.value) > 0);
+    return;
+  }
+  const inp = e.target.closest('[data-yield]'); if (!inp) return;
+  const b = db.buildings.find(x => x.id === inp.dataset.yield);
+  inp.classList.toggle('changed', Number(inp.value) !== Number(staffedYield(b)[inp.dataset.res] ?? 0));
+});
+
 document.addEventListener('click', async e => {
-  const tab = e.target.closest('#tabs button');
-  if (tab) { currentTab = tab.dataset.tab; render(); return; }
+  const tab = e.target.closest('#tabs button, [data-goto]');
+  if (tab) {
+    e.preventDefault();
+    if (currentTab === 'trade' && plansDirty() && !confirm('Die Handelsmengen wurden noch nicht übernommen. Trotzdem wechseln?')) return;
+    goTab(tab.dataset.tab || tab.dataset.goto); return;
+  }
   const el = e.target.closest('[data-action]');
   if (!el || !actions[el.dataset.action]) return;
   if (el.dataset.action !== 'login' && el.dataset.action !== 'open-report' && !canEdit()) return;
-  try { await actions[el.dataset.action](el.dataset.id); }
+  try { await actions[el.dataset.action](el.dataset.id, el); }
   catch (ex) { console.error(ex); toast(ex.message, true); if (store.kind === 'supabase') await reload(); }
 });
 
 async function init() {
+  currentTab = tabFromHash();
+  $('#theme-btn').onclick = cycleTheme; renderThemeBtn();
   try {
     if (CFG.supabaseUrl && CFG.supabaseAnonKey) {
       if (!window.supabase) throw new Error('Supabase-Bibliothek konnte nicht geladen werden.');

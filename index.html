@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Chroniken von Kabash</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    /* Hell/Dunkel sofort setzen, bevor die Seite gezeichnet wird (kein Aufblitzen) */
+    try { const t = localStorage.getItem('kabash-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
@@ -19,12 +24,17 @@
         <div id="date" class="date"></div>
       </div>
     </div>
-    <div class="session" id="session"></div>
+    <div class="top-right">
+      <div class="session" id="session"></div>
+      <span class="purse" id="purse" title="Schatzkammer"></span>
+      <button class="theme-btn" id="theme-btn" type="button"></button>
+    </div>
   </header>
 
-  <nav class="tabs" id="tabs">
+  <nav class="tabs" id="tabs" aria-label="Bereiche">
     <button data-tab="overview" class="active">Übersicht</button>
     <button data-tab="buildings">Gebäude</button>
+    <button data-tab="people">Einwohner</button>
     <button data-tab="trade">Handel</button>
     <button data-tab="reports">Quartalsberichte</button>
     <button data-tab="admin">Verwaltung</button>
@@ -33,7 +43,7 @@
   <main id="main"><p class="loading">Die Schreibstube wird geöffnet …</p></main>
 
   <dialog id="modal"></dialog>
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>

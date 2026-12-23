@@ -1,17 +1,82 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!--
+    Wappen „Chroniken von Kabash“: Kriegsfächer aus Schwarzstahl auf rotem Schild.
+    Zeichenfläche: 64 × 64 Einheiten, (0,0) ist oben links, y wächst nach unten.
+
+    Schnell anpassen:
+      • Farben des Schilds        → <linearGradient id="schild-farbe">
+      • Farbe des Schwarzstahls   → <linearGradient id="stahl-farbe">
+      • Farbe der Streben         → Gruppe id="streben", Attribut stroke
+      • Höhe und Größe des Fächers → Gruppe id="faecher", Attribut transform (siehe dort)
+  -->
+
   <defs>
-    <radialGradient id="bg" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#e08a8e"/><stop offset=".6" stop-color="#c25a62"/><stop offset="1" stop-color="#9c3d46"/></radialGradient>
-    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4f55"/><stop offset=".55" stop-color="#1f2226"/><stop offset="1" stop-color="#111316"/></linearGradient>
+    <!-- Schildfarbe: Verlauf von oben (hell) nach unten (dunkel) -->
+    <linearGradient id="schild-farbe" x1="0" y1="0" x2=".35" y2="1">
+      <stop offset="0"   stop-color="#e3939a"/>
+      <stop offset=".55" stop-color="#cc6a72"/>
+      <stop offset="1"   stop-color="#a94b55"/>
+    </linearGradient>
+
+    <!-- Schwarzstahl des Fächerblatts: oben leicht glänzend, unten fast schwarz -->
+    <linearGradient id="stahl-farbe" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0"  stop-color="#4b5056"/>
+      <stop offset=".6" stop-color="#202327"/>
+      <stop offset="1"  stop-color="#121417"/>
+    </linearGradient>
+
+    <!-- Umriss des Schilds (klassischer Dreiecksschild):
+         oben gerade von x=8 bis x=56 auf Höhe y=5.5, Seiten senkrecht bis y=29,
+         dann in zwei Bögen zur Spitze unten bei (32, 60.5). -->
+    <path id="schild-form" d="M8,5.5 H56 V29 C56,45 46,55.5 32,60.5 C18,55.5 8,45 8,29 Z"/>
   </defs>
-  <circle cx="32" cy="32" r="31" fill="url(#bg)"/>
-  <circle cx="32" cy="32" r="28.5" fill="none" stroke="#f6e2c6" stroke-opacity=".55" stroke-width="1"/>
-  <g transform="translate(0,-2.5)">
-  <path d="M25.34,38.84 L10.13,33.89 L8.45,29.51 L12.93,28.14 L12.53,23.47 L17.22,23.38 L18.12,18.78 L22.65,19.99 L24.78,15.81 L28.80,18.22 L32.00,14.80 L35.20,18.22 L39.22,15.81 L41.35,19.99 L45.88,18.78 L46.78,23.38 L51.47,23.47 L51.07,28.14 L55.55,29.51 L53.87,33.89 L38.66,38.84 A7,7 0 0 0 25.34,38.84 Z" fill="url(#steel)" stroke="#0b0c0e" stroke-width=".7" stroke-linejoin="round"/>
-  <g stroke="#9aa1a8" stroke-width=".9" stroke-linecap="round" opacity=".85"><line x1="28.20" y1="39.76" x2="11.55" y2="34.36"/><line x1="28.76" y1="38.65" x2="14.61" y2="28.36"/><line x1="29.65" y1="37.76" x2="19.36" y2="23.61"/><line x1="30.76" y1="37.20" x2="25.36" y2="20.55"/><line x1="32.00" y1="37.00" x2="32.00" y2="19.50"/><line x1="33.24" y1="37.20" x2="38.64" y2="20.55"/><line x1="34.35" y1="37.76" x2="44.64" y2="23.61"/><line x1="35.24" y1="38.65" x2="49.39" y2="28.36"/><line x1="35.80" y1="39.76" x2="52.45" y2="34.36"/></g>
-  <path d="M15.83,35.75 A17,17 0 0 1 48.17,35.75" fill="none" stroke="#6e7378" stroke-width=".8"/>
-  <rect x="29.6" y="41" width="4.8" height="11" rx="1.6" fill="#1a1c20" stroke="#0b0c0e" stroke-width=".6"/>
-  <g stroke="#7b8289" stroke-width=".7"><line x1="29.8" y1="44.5" x2="34.2" y2="44.5"/><line x1="29.8" y1="47.5" x2="34.2" y2="47.5"/></g>
-  <circle cx="32" cy="41" r="2.6" fill="#b9bfc5" stroke="#0b0c0e" stroke-width=".6"/>
-  <circle cx="32" cy="55" r="2.2" fill="none" stroke="#1a1c20" stroke-width="1.3"/>
+
+  <!-- ===== Schild ===== -->
+  <!-- Fläche mit dunkelrotem Rand (stroke = Randfarbe, stroke-width = Randstärke) -->
+  <use href="#schild-form" fill="url(#schild-farbe)" stroke="#6b2a31" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- feine helle Innenlinie: dieselbe Form auf 90 % verkleinert -->
+  <use href="#schild-form" fill="none" stroke="#f6e2c6" stroke-opacity=".6" stroke-width=".9"
+       transform="translate(32 33) scale(.9) translate(-32 -33)"/>
+
+  <!-- ===== Kriegsfächer =====
+       Der Fächer ist um seinen Drehpunkt (32, 0) gezeichnet, an dem alle Streben zusammenlaufen.
+       transform="translate(0 43)" setzt diesen Drehpunkt auf Höhe y=43:
+         • kleinere Zahl → Fächer weiter oben, größere Zahl → weiter unten
+         • Größe ändern: z. B. translate(0 43) translate(32 0) scale(1.1) translate(-32 0)
+       Maße: Radius 20 bis zum Blattrand, Zacken ragen 3 weiter heraus,
+       geöffnet von -160° bis -20° (also nach oben), 9 Streben. -->
+  <g id="faecher" transform="translate(0 43)">
+
+    <!-- Fächerblatt aus Schwarzstahl mit gezackter Schneide.
+         Innen bleibt ein Halbkreis (Radius 8) frei, dort sieht man die Streben auf dem Schild. -->
+    <path fill="url(#stahl-farbe)" stroke="#0b0c0e" stroke-width=".6" stroke-linejoin="round"
+          d="M24.48,-2.74
+           L13.21,-6.84 L11.65,-10.72 L15.73,-11.63 L15.27,-15.78
+           L19.44,-15.57 L20.12,-19.69 L24.08,-18.36 L25.83,-22.16
+           L29.29,-19.82 L32.00,-23.00 L34.71,-19.82 L38.17,-22.16
+           L39.92,-18.36 L43.88,-19.69 L44.56,-15.57 L48.73,-15.78
+           L48.27,-11.63 L52.35,-10.72 L50.79,-6.84
+           L39.52,-2.74
+           A8,8 0 0 0 24.48,-2.74 Z"/>
+
+    <!-- Streben: laufen alle im Drehpunkt (32, 0) zusammen.
+         stroke = Farbe, stroke-width = Dicke -->
+    <g id="streben" stroke="#5a6067" stroke-width="1" stroke-linecap="round">
+      <line x1="32" y1="0" x2="14.33" y2="-6.43"/>
+      <line x1="32" y1="0" x2="17.08" y2="-11.44"/>
+      <line x1="32" y1="0" x2="21.22" y2="-15.40"/>
+      <line x1="32" y1="0" x2="26.35" y2="-17.93"/>
+      <line x1="32" y1="0" x2="32.00" y2="-18.80"/>
+      <line x1="32" y1="0" x2="37.65" y2="-17.93"/>
+      <line x1="32" y1="0" x2="42.78" y2="-15.40"/>
+      <line x1="32" y1="0" x2="46.92" y2="-11.44"/>
+      <line x1="32" y1="0" x2="49.67" y2="-6.43"/>
+    </g>
+
+    <!-- dünne Querlinie über das Blatt (Bogen mit Radius 14.5) -->
+    <path d="M18.37,-4.96 A14.5,14.5 0 0 1 45.63,-4.96" fill="none" stroke="#454a50" stroke-width=".7"/>
+
+    <!-- kleiner Niet im Drehpunkt, der die Streben zusammenhält -->
+    <circle cx="32" cy="0" r="1.5" fill="#8d949b" stroke="#0b0c0e" stroke-width=".5"/>
   </g>
 </svg>
