@@ -356,7 +356,11 @@ legend { font-family: Cinzel, serif; font-size: .9rem; color: var(--heading); pa
 .market-good { text-align: center; padding: .55rem .4rem; border-left: 1px dashed var(--rule-2); border-right: 1px dashed var(--rule-2); background: var(--surface-2); }
 .good-name { font-family: Cinzel, serif; font-weight: 700; color: var(--heading); }
 .good-stock { font-size: 1.5rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.good-delta { font-size: .85rem; min-height: 1.1em; }
+.good-delta { font-size: .85rem; min-height: 1.1em; margin-top: .15rem; }
+.good-delta.down { color: var(--ink); }
+.good-delta strong { font-size: 1.05rem; }
+.rest-arrow { color: var(--gold); }
+.offer input.plan.over { border-color: var(--red); background: var(--b-warn-bg); }
 .offer { display: grid; grid-template-columns: 1fr auto 5.2rem; gap: .6rem; align-items: center; padding: .35rem .55rem; border: 1px solid transparent; border-radius: var(--radius); }
 .offer.has-plan { border-color: var(--gold); background: var(--highlight); }
 .market-side.sell .offer { grid-template-columns: 5.2rem auto 1fr; }

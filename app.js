@@ -93,11 +93,11 @@ function seedNpcs() {
 function seedData() {
   const resources = [
     { key: 'dukaten', name: 'Dukaten', unit: 'D', amount: 400, sort: 1 },
-    { key: 'baumstaemme', name: 'Baumstämme', unit: 'H', amount: 20, sort: 2 },
+    { key: 'baumstaemme', name: 'Baumstämme', unit: '', amount: 20, sort: 2 },
     { key: 'bretter', name: 'Bretter', unit: '', amount: 0, sort: 3 },
     { key: 'brennholz', name: 'Brennholz', unit: '', amount: 0, sort: 4 },
-    { key: 'bruchstein', name: 'Bruchstein', unit: 't S', amount: 60, sort: 5 },
-    { key: 'ziegel', name: 'Ziegelsteine', unit: 't S₁', amount: 0, sort: 6 },
+    { key: 'bruchstein', name: 'Bruchstein', unit: '', amount: 60, sort: 5 },
+    { key: 'ziegel', name: 'Ziegelsteine', unit: '', amount: 0, sort: 6 },
     { key: 'nahrung', name: 'Nahrung', unit: '', amount: 0, sort: 7 },
   ];
   const worker_categories = [
@@ -208,6 +208,14 @@ async function migrateResources() {
   // Hakons Angaben ergänzen, solange sein Heldenblatt noch leer ist
   const hakon = db.characters.find(c => c.kind === 'held' && /Hakon/.test(c.name) && !c.title && !(c.details?.titles || []).length && !c.details?.description);
   if (hakon) await put('characters', { ...hakon, title: HAKON.title, details: { ...hakon.details, ...HAKON.details } });
+  // Einheiten bei Baumstämmen, Bruchstein und Ziegelsteinen entfernen (einmalig)
+  try {
+    if (!localStorage.getItem('kabash-units-v1')) {
+      const drop = db.resources.filter(r => ['baumstaemme', 'bruchstein', 'ziegel'].includes(r.key) && ['H', 't S', 't S₁'].includes(r.unit));
+      if (drop.length) await put('resources', drop.map(r => ({ ...r, unit: '' })));
+      localStorage.setItem('kabash-units-v1', '1');
+    }
+  } catch (e) { /* ignorieren */ }
   // Porträts eintragen, solange noch keines hinterlegt ist
   for (const [who, pic] of [[/Lydia/, 'img/lydia.jpg'], [/Hakon/, 'img/hakon.jpg']]) {
     const noPic = db.characters.find(c => c.kind === 'held' && who.test(c.name) && !c.image);
@@ -981,7 +989,7 @@ function offerHtml(sv, E) {
   return `<div class="offer ${plannedQty(sv.id) ? 'has-plan' : ''}">
     <div class="offer-who">${E ? `<button class="linkish" data-action="edit-trader" data-id="${sv.id}" title="Bearbeiten">${esc(sv.provider || sv.name)}</button>` : esc(sv.provider || sv.name)}
       ${sv.description ? `<span class="muted small" title="${esc(sv.description)}"> ⓘ</span>` : ''}
-      <div class="small muted">${sv.max_per_quarter ? `max. ${fmt(sv.max_per_quarter)} / Quartal` : 'unbegrenzt'}</div></div>
+      <div class="small muted">${sale ? '<span class="offer-cap"></span>' : (sv.max_per_quarter ? `max. ${fmt(sv.max_per_quarter)} / Quartal` : 'unbegrenzt')}</div></div>
     <div class="offer-price ${sale ? 'pos' : ''}">${fmt(unitPrice(sv))} D</div>
     ${planInput(sv, E)}
   </div>`;
@@ -1029,9 +1037,39 @@ function viewTrade() {
     ${inactive.length ? `<details class="fold card-fold"><summary>Inaktive Händler & Dienste <span class="fold-count">· ${inactive.length}</span></summary><div class="fold-body"><ul>
       ${inactive.map(x => `<li>${E ? `<button class="linkish" data-action="${x.kind === 'dienst' ? 'edit-service' : 'edit-trader'}" data-id="${x.id}">${esc(x.provider)}</button>` : esc(x.provider)} – ${esc(x.name)}</li>`).join('')}</ul></div></details>` : ''}`;
 }
+/* Wie viel darf bei Verkäufen (und Diensten, die Güter verbrauchen) höchstens eingetragen werden?
+   Grundlage: Lagerbestand + geplante Zukäufe − was andere Pläne schon von dieser Ware nehmen. */
+function readPlans() {
+  return [...document.querySelectorAll('[data-plan]')].map(inp => ({ inp, sv: db.services.find(x => x.id === inp.dataset.plan), q: Math.max(0, Math.floor(Number(inp.value) || 0)) }));
+}
+function planCaps(plans) {
+  const R = amounts(), inflow = {};
+  for (const { sv, q } of plans) for (const [k, v] of Object.entries(sv.output || {})) if (k !== 'dukaten') inflow[k] = (inflow[k] || 0) + v * q;
+  const caps = {};
+  for (const me of plans) {
+    const goods = Object.entries(me.sv.input || {}).filter(([k, v]) => k !== 'dukaten' && Number(v) > 0);
+    if (!goods.length) continue;
+    let cap = Infinity;
+    for (const [k, per] of goods) {
+      const others = plans.filter(p => p !== me).reduce((a, p) => a + Number(p.sv.input?.[k] || 0) * p.q, 0);
+      const ownOut = Number(me.sv.output?.[k] || 0);   // falls der Dienst dieselbe Ware auch liefert
+      cap = Math.min(cap, Math.floor(Math.max(0, (R[k] ?? 0) + (inflow[k] || 0) - ownOut * me.q - others) / per + 1e-9));
+    }
+    if (me.sv.max_per_quarter) cap = Math.min(cap, me.sv.max_per_quarter);
+    caps[me.sv.id] = cap;
+  }
+  return caps;
+}
 function updateLedger() {
   const box = $('#ledger'); if (!box) return;
   let out = 0, inc = 0; const delta = {};
+  const plans = readPlans(), caps = planCaps(plans);
+  for (const { inp, sv } of plans) {
+    if (!(sv.id in caps)) continue;
+    inp.max = caps[sv.id];
+    inp.closest('.offer')?.querySelector('.offer-cap')?.replaceChildren(document.createTextNode(caps[sv.id] > 0 ? `max. ${fmt(caps[sv.id])} möglich` : 'nichts vorrätig'));
+    inp.classList.toggle('over', Number(inp.value) > caps[sv.id]);
+  }
   document.querySelectorAll('[data-plan]').forEach(inp => {
     const q = Math.max(0, Math.floor(Number(inp.value) || 0)); if (!q) return;
     const sv = db.services.find(x => x.id === inp.dataset.plan);
@@ -1045,10 +1083,11 @@ function updateLedger() {
   box.querySelector('[data-sum=net]').className = net < 0 ? 'neg' : net > 0 ? 'pos' : '';
   const after = amounts().dukaten - out + inc; set('after', fmt(after) + ' D');
   box.querySelector('[data-sum=after]').className = after < 0 ? 'neg' : '';
+  const R = amounts();
   document.querySelectorAll('[data-delta]').forEach(el => {
-    const d = delta[el.dataset.delta] || 0;
-    el.textContent = d ? `${d > 0 ? '+' : ''}${fmt(d)} geplant` : '';
-    el.className = 'good-delta ' + (d > 0 ? 'pos' : d < 0 ? 'neg' : '');
+    const k = el.dataset.delta, d = delta[k] || 0, rest = (R[k] ?? 0) + d;
+    el.innerHTML = d ? `<span class="rest-arrow">→</span> <strong>${fmt(rest)}</strong> nach Handel <span class="small">(${d > 0 ? '+' : '−'}${fmt(Math.abs(d))})</span>` : '';
+    el.className = 'good-delta ' + (rest < 0 ? 'neg' : d > 0 ? 'pos' : d < 0 ? 'down' : '');
   });
 }
 function plansDirty() {
@@ -1419,8 +1458,10 @@ const actions = {
   async 'cancel-order'(id) { await del('orders', id); render(); },
   async 'save-plans'() {
     const g = game(), adds = [], dels = [];
+    const caps = planCaps(readPlans());
     for (const inp of document.querySelectorAll('[data-plan]')) {
       const sv = db.services.find(x => x.id === inp.dataset.plan);
+      if (sv.id in caps && Number(inp.value) > caps[sv.id]) throw new Error(`${sv.name} (${sv.provider}): nur ${fmt(caps[sv.id])} vorrätig.`);
       const raw = String(inp.value).trim(), q = raw === '' ? 0 : Number(raw);
       if (!Number.isInteger(q) || q < 0) throw new Error(`${sv.provider}: bitte eine ganze Zahl ab 0 eintragen.`);
       if (sv.max_per_quarter && q > sv.max_per_quarter) throw new Error(`${sv.provider}: höchstens ${sv.max_per_quarter} pro Quartal.`);
@@ -1871,6 +1912,8 @@ document.addEventListener('keydown', e => {
 document.addEventListener('input', e => {
   if (e.target.matches('[data-plan]')) {
     updateLedger();
+    const inp = e.target, cap = inp.max === '' ? Infinity : Number(inp.max);
+    if (Number(inp.value) > cap) { inp.value = cap || ''; toast(`Mehr ist nicht vorrätig – höchstens ${fmt(cap)}.`); updateLedger(); }
     const d = document.querySelector('[data-dirty]'); if (d) d.hidden = !plansDirty();
     e.target.closest('.offer')?.classList.toggle('has-plan', Number(e.target.value) > 0);
     return;
