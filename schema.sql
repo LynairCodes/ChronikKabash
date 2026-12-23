@@ -102,6 +102,7 @@ create table if not exists characters (
   player      text default '',                 -- bei Helden: wer spielt ihn
   image       text default '',                 -- Bild-URL oder eingebettetes Bild
   notes       text default '',
+  details     jsonb not null default '{}'::jsonb,   -- Titel, Heldentaten, Beschreibung
   sort        int not null default 0,
   created_at  timestamptz not null default now()
 );
@@ -129,6 +130,7 @@ alter table buildings add column if not exists image        text default '';
 alter table buildings add column if not exists description  text default '';
 alter table buildings add column if not exists requirements text default '';
 alter table buildings add column if not exists benefit      text default '';
+alter table characters add column if not exists details jsonb not null default '{}'::jsonb;  -- Titel, Heldentaten, Beschreibung
 do $$ begin
   if exists (select 1 from information_schema.columns where table_name = 'buildings' and column_name = 'type_key') then
     alter table buildings alter column type_key drop not null;

@@ -449,3 +449,40 @@ details.b-text p { margin: .45rem 0 0; }
 .person:not(.hero) .p-img { width: 84px; height: 84px; aspect-ratio: auto; flex: none; border-radius: 50%; margin: .8rem 0 .8rem .8rem; border: 2px solid var(--rule-2); }
 .person:not(.hero) .p-initials { font-size: 1.5rem; }
 .people-grid:not(.heroes) { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+
+/* Heldenkachel als Ganzes anklickbar */
+.hero-open { all: unset; display: flex; flex-direction: column; height: 100%; cursor: pointer; }
+.hero-open:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.person.hero:hover { box-shadow: 0 4px 18px rgba(0,0,0,.18); transform: translateY(-1px); transition: transform .15s, box-shadow .15s; }
+.hero-link { margin-top: auto; padding-top: .4rem; font-size: .85rem; color: var(--wine); text-decoration: underline; }
+
+/* Titel als Bänder */
+.ribbons { display: flex; flex-wrap: wrap; gap: .35rem; margin: .3rem 0 .2rem; }
+.ribbon { position: relative; padding: .18rem .7rem .18rem .6rem; font-family: Cinzel, serif; font-size: .8rem; color: var(--on-primary);
+  background: linear-gradient(180deg, var(--primary-hover), var(--primary-bg)); border-radius: 3px; box-shadow: 0 1px 2px rgba(0,0,0,.25);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 50%, 100% 100%, 0 100%); }
+.small-ribbons .ribbon { font-size: .7rem; padding: .1rem .6rem .1rem .45rem; }
+.ribbon.more { background: var(--surface-2); color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Heldenblatt */
+.sheet { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 1.4rem; align-items: start; }
+.sheet-portrait img, .sheet-initials { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; border: 2px solid var(--gold); display: block; }
+.sheet-initials { display: grid; place-items: center; font-family: Cinzel, serif; font-size: 5rem; color: var(--heading);
+  background: radial-gradient(circle at 50% 35%, var(--highlight), var(--surface-2) 70%); }
+.sheet-name { font-family: Cinzel, serif; font-size: 1.55rem; line-height: 1.2; color: var(--heading); }
+.sheet-role { font-style: italic; color: var(--ink-soft); font-size: 1.1rem; margin-bottom: .2rem; }
+.sheet h3 { margin: 1.1rem 0 .4rem; color: var(--heading); border-bottom: 1px solid var(--rule); padding-bottom: .15rem; }
+.sheet-desc { white-space: pre-line; margin: .3rem 0; }
+.deeds { list-style: none; margin: 0; padding: 0 0 0 1.1rem; border-left: 2px solid var(--gold); }
+.deeds li { position: relative; padding: .25rem 0 .55rem .2rem; display: grid; gap: .05rem; }
+.deeds li::before { content: ""; position: absolute; left: calc(-1.1rem - 6px); top: .55rem; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--paper); border: 2px solid var(--gold); }
+.deed-when { font-family: Cinzel, serif; font-size: .78rem; color: var(--gold); }
+.deed-when:empty { display: none; }
+@media (max-width: 700px) { .sheet { grid-template-columns: 1fr; } .sheet-portrait { max-width: 240px; } }
+
+/* Titel & Würden im Heldenblatt */
+.honours { list-style: none; margin: .2rem 0 0; padding: 0; display: grid; gap: .1rem; }
+.honours li { display: flex; align-items: baseline; gap: .6rem; padding: .35rem .2rem; border-bottom: 1px dotted var(--rule-2); font-family: Cinzel, serif; font-size: 1rem; }
+.honours li::before { content: "✦"; color: var(--gold); font-size: .85rem; flex: none; }
+.honours li:last-child { border-bottom: none; }
