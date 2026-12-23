@@ -524,12 +524,12 @@ section + section, .card + section, section + .card { margin-top: 1rem; }
 .all-good { color: var(--green); font-weight: 600; margin: .3rem 0; }
 
 /* Einwohner als Balken */
-.pop { display: grid; gap: .45rem; }
-.pop-row { display: grid; grid-template-columns: minmax(120px, 1.2fr) 1fr auto; gap: .7rem; align-items: center; font-size: .95rem; }
+.pop { display: grid; grid-template-columns: minmax(120px, 1.3fr) minmax(80px, 1fr) auto; gap: .5rem .8rem; align-items: center; font-size: .95rem; }
+.pop-row { display: contents; }
 .pop-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pop-bar { height: 8px; border-radius: 99px; background: var(--progress-bg); overflow: hidden; }
 .pop-bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), color-mix(in srgb, var(--gold) 70%, white)); }
-.pop-num { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: .88rem; }
+.pop-num { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: .88rem; text-align: right; }
 .last-report { margin-bottom: .2rem; }
 .lr-result { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .journal { padding-left: 1rem; margin: .3rem 0; }
