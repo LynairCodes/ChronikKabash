@@ -10,6 +10,10 @@ Eine Website zur Verwaltung meines Lehens als rundenbasiertes Aufbauspiel. Eine 
 - **Markt**: Je Gut eine Zeile, links die Händler zum Einkaufen, rechts die Abnehmer zum Verkaufen, jeweils mit Preis je Stück. Du trägst die Mengen ein und siehst sofort Ausgaben, Einnahmen und den Stand der Schatzkammer danach. Mit „Übernehmen“ wird alles für das Quartal eingeplant. Dienstleistungen wie das Sägewerk stehen in einem aufklappbaren Bereich darunter. Händler, Abnehmer und Preise sind frei einstellbar.
 - **Quartalsabschluss** mit Bericht: was gebaut, produziert, verkauft und verbucht wurde, und wie sich die Bestände verändert haben. Der letzte Abschluss lässt sich rückgängig machen.
 
+- **Finanzen**: Hier stehen laufende Einnahmen und Ausgaben wie Abgaben, Pacht oder Sold, je Quartal oder je Monat. Sie werden bei jedem Quartalsabschluss automatisch verbucht. Dazu kommt eine Quartalsbilanz als Vorschau im Kassenbuch-Stil: laufende Posten, Betriebe, geplanter Handel, Löhne und bereits Verbuchtes. Der Quartalsbericht enthält am Ende die tatsächliche Bilanz.
+- **Helden & NPCs**: Kacheln mit Bild, Rolle und Notizen. Helden haben große Porträts, NPCs sind nach Gruppen sortiert, z. B. Verwaltung oder Eisenbund.
+- **Gebäudebilder und Texte**: Jedes Gebäude kann ein Bild sowie Beschreibung, Voraussetzungen und Nutzen haben. Die Kosten stehen kurz in Kürzeln, z. B. „75 D · 4 H · 40 t S₁ · 8 AK“. Die Kürzel legst du je Ressource in der Verwaltung fest. Bilder liegen im Ordner `img/` oder werden beim Hochladen verkleinert mitgespeichert.
+- **Einwohner**: Unter jedem Bereich steht, wo die Leute eingesetzt sind, z. B. „25 Winterweizen“.
 - **Bedienung**: Die Seite folgt automatisch dem hellen oder dunklen Modus von Windows bzw. dem Browser. Mit dem runden Knopf oben rechts lässt sie sich auch fest auf Hell oder Dunkel stellen. Oben rechts steht immer der Stand der Schatzkammer. Der aktuelle Reiter steht in der Adresszeile (z. B. `#handel`), sodass Neuladen, Lesezeichen und der Zurück-Knopf funktionieren. In den Tabellen für Handel, Erträge und Einwohner speichert die Eingabetaste. Vor dem Quartalsabschluss zeigt die Übersicht eine kurze Checkliste.
 
 Ohne Supabase läuft die Seite im **Demo-Modus**. Dann liegen die Daten nur im eigenen Browser. Zum Ausprobieren reicht es, `index.html` zu öffnen.
@@ -38,7 +42,7 @@ Der anon/publishable Key darf öffentlich sein. Die Zugriffsrechte in `schema.sq
 ## 3. Auf GitHub Pages veröffentlichen
 
 1. Auf GitHub ein neues **öffentliches** Repository anlegen, z. B. `kabash`.
-2. Alle Dateien dieses Ordners hochladen („Add file → Upload files“).
+2. Alle Dateien dieses Ordners hochladen, auch den Ordner `img/` mit den Gebäudebildern („Add file → Upload files“).
 3. **Settings → Pages**: Bei „Source“ *Deploy from a branch* wählen, Branch `main`, Ordner `/ (root)`, dann **Save**.
 4. Nach etwa einer Minute ist die Seite unter `https://<dein-name>.github.io/kabash/` erreichbar.
 

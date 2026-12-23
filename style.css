@@ -381,3 +381,71 @@ details.card-fold > summary { font-size: 1rem; padding: .75rem 1.1rem; }
   .market-side.sell .offer .offer-who { order: 0; text-align: left; }
   .market-side.sell .offer input.plan { order: 3; }
 }
+
+/* Gebäudekarten mit Bild */
+.b-card { display: flex; flex-direction: column; }
+.b-card .actions { margin-top: auto; padding-top: .7rem; }
+.b-img { display: block; margin: -1rem -1.1rem .8rem; padding: 0; border: none; background: none; cursor: zoom-in; border-radius: var(--radius) var(--radius) 0 0; overflow: hidden; }
+.b-img img { display: block; width: 100%; height: 170px; object-fit: cover; transition: transform .3s; }
+.b-img:hover img { transform: scale(1.03); }
+.cost-line { font-variant-numeric: tabular-nums; color: var(--ink-soft); margin: .25rem 0; }
+.cost-line.neg { color: var(--red); }
+details.b-text { margin: .1rem 0 .4rem; font-size: .95rem; }
+details.b-text > summary { list-style: none; cursor: pointer; }
+details.b-text > summary::-webkit-details-marker { display: none; }
+details.b-text:not([open]) .b-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.b-more { display: inline-block; margin-top: .15rem; font-size: .85rem; color: var(--wine); text-decoration: underline; }
+details.b-text[open] .b-more { display: none; }
+details.b-text p { margin: .45rem 0 0; }
+.zoom-img { display: block; max-width: 100%; max-height: 75vh; margin: 0 auto; border-radius: var(--radius); }
+
+/* Einwohner: wer arbeitet wo */
+.where { font-size: .8rem; color: var(--ink-soft); line-height: 1.3; margin-top: .1rem; }
+
+/* Kassenbuch */
+.kassenbuch { font-variant-numeric: tabular-nums; }
+.kb-group { margin-bottom: .7rem; }
+.kb-title { font-family: Cinzel, serif; font-size: .85rem; color: var(--heading); border-bottom: 1px solid var(--rule); padding-bottom: .15rem; margin-bottom: .2rem; }
+.kb-line { display: flex; align-items: baseline; gap: .4rem; padding: .08rem 0; }
+.kb-text { min-width: 0; }
+.kb-dots { flex: 1; border-bottom: 1px dotted var(--line); transform: translateY(-.25em); min-width: 1rem; }
+.kb-line .amt { white-space: nowrap; font-weight: 600; }
+.kb-sub { font-size: .85rem; color: var(--ink-soft); }
+.kb-sub .amt { font-weight: 500; }
+.kb-total { border-top: 2px solid var(--line); margin-top: .4rem; padding-top: .35rem; font-weight: 700; font-size: 1.08rem; }
+.kb-after { margin-top: .8rem; padding: .55rem .8rem; background: var(--surface-2); border: 1px solid var(--rule-2); border-radius: var(--radius); }
+
+/* Helden & NPCs */
+.people-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.people-grid.heroes { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.person { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.person.hero { border: 2px solid var(--gold); }
+.p-img { display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: none; background: var(--surface-2); cursor: zoom-in; overflow: hidden; }
+.person.hero .p-img { aspect-ratio: 3 / 4; }
+.p-img img { width: 100%; height: 100%; object-fit: cover; object-position: center 25%; display: block; }
+.p-initials { display: grid; place-items: center; cursor: default; font-family: Cinzel, serif; font-size: 2.6rem; color: var(--heading);
+  background: radial-gradient(circle at 50% 35%, var(--highlight), var(--surface-2) 70%); }
+.p-body { padding: .7rem .9rem .9rem; display: flex; flex-direction: column; gap: .15rem; flex: 1; }
+.p-body h3 { margin: 0; font-size: 1.05rem; }
+.person.hero .p-body h3 { font-size: 1.2rem; color: var(--heading); }
+.p-title { font-style: italic; color: var(--ink-soft); }
+.p-notes { margin: .35rem 0 .2rem; font-size: .92rem; }
+.p-body .linkish { align-self: flex-start; margin-top: auto; padding-top: .3rem; }
+.add-tile { border: 2px dashed var(--line); background: transparent; box-shadow: none; color: var(--ink-soft); cursor: pointer; min-height: 260px;
+  align-items: center; justify-content: center; font: inherit; gap: .3rem; }
+.add-tile span { font-size: 2.4rem; line-height: 1; color: var(--gold); }
+.add-tile:hover { border-color: var(--gold); color: var(--ink); }
+
+/* Bildfeld im Formular */
+.img-field-row { display: flex; gap: .8rem; align-items: flex-start; }
+.img-preview { width: 120px; height: 90px; flex: none; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); display: grid; place-items: center; overflow: hidden; }
+.img-preview img { width: 100%; height: 100%; object-fit: cover; }
+.img-field-ctrl { flex: 1; display: grid; gap: .35rem; }
+.img-field-ctrl input[type=file] { padding: .25rem; font-size: .9rem; }
+.img-field-ctrl .linkish { justify-self: start; }
+
+/* NPCs kompakt: rundes Bild links, Text rechts */
+.person:not(.hero):not(.add-tile) { flex-direction: row; align-items: flex-start; }
+.person:not(.hero) .p-img { width: 84px; height: 84px; aspect-ratio: auto; flex: none; border-radius: 50%; margin: .8rem 0 .8rem .8rem; border: 2px solid var(--rule-2); }
+.person:not(.hero) .p-initials { font-size: 1.5rem; }
+.people-grid:not(.heroes) { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }

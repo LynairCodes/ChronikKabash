@@ -92,6 +92,30 @@ create table if not exists reports (
 );
 
 
+
+create table if not exists characters (
+  id          uuid primary key default gen_random_uuid(),
+  kind        text not null default 'npc',     -- 'held' (Spielercharakter) | 'npc'
+  name        text not null,
+  title       text default '',                 -- Amt, Profession, Rolle
+  group_name  text default '',                 -- z. B. Verwaltungsbeamte, Eisenbund
+  player      text default '',                 -- bei Helden: wer spielt ihn
+  image       text default '',                 -- Bild-URL oder eingebettetes Bild
+  notes       text default '',
+  sort        int not null default 0,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists ledger (
+  id      uuid primary key default gen_random_uuid(),
+  name    text not null,
+  amount  numeric not null default 0,          -- positiv = Einnahme, negativ = Ausgabe
+  cadence text not null default 'quartal',     -- 'quartal' | 'monat' (wird ×3 gerechnet)
+  note    text default '',
+  active  boolean not null default true,
+  sort    int not null default 0
+);
+
 -- ---------------------------------------------------------------------
 --  Ergänzungen für ältere Versionen dieses Schemas
 -- ---------------------------------------------------------------------
@@ -101,6 +125,10 @@ alter table buildings add column if not exists work_left jsonb not null default 
 alter table buildings add column if not exists assigned  jsonb not null default '{}'::jsonb;
 alter table buildings add column if not exists prod_override jsonb;
 alter table buildings add column if not exists staff jsonb;
+alter table buildings add column if not exists image        text default '';
+alter table buildings add column if not exists description  text default '';
+alter table buildings add column if not exists requirements text default '';
+alter table buildings add column if not exists benefit      text default '';
 do $$ begin
   if exists (select 1 from information_schema.columns where table_name = 'buildings' and column_name = 'type_key') then
     alter table buildings alter column type_key drop not null;
@@ -124,7 +152,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['game','resources','worker_categories',
-                           'buildings','services','orders','journal','reports']
+                           'buildings','characters','ledger','services','orders','journal','reports']
   loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists "lesen" on %I', t);
@@ -135,7 +163,7 @@ begin
 end $$;
 
 grant usage on schema public to anon, authenticated;
-grant select on game, resources, worker_categories, buildings,
+grant select on game, resources, worker_categories, buildings, characters, ledger,
                 services, orders, journal, reports to anon, authenticated;
-grant insert, update, delete on game, resources, worker_categories, buildings,
+grant insert, update, delete on game, resources, worker_categories, buildings, characters, ledger,
                 services, orders, journal, reports to authenticated;
