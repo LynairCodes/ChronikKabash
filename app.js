@@ -52,6 +52,15 @@ function seedLydia() {
     description: '',
   } });
 }
+/* weitere Spielercharaktere – Angaben folgen */
+function seedHeroes() {
+  return [
+    seedLydia(),
+    C('held', 'Alrik von Staubfels', '', '', { sort: 2 }),
+    C('held', 'Hakon Norbask', '', '', { sort: 3 }),
+    C('held', 'Zhadro Bolingares', '', '', { sort: 4 }),
+  ];
+}
 function seedNpcs() {
   return [
     C('npc', 'Piro Marvinko', 'Verwaltungsbeamter', 'Verwaltung', { sort: 1 }),
@@ -130,8 +139,8 @@ function seedData() {
     LG('Gräfliche Abgaben', -18, 1), LG('Pacht und sonstige Einnahmen', 13, 2), LG('Sonstige Einnahmen', 6, 3),
     LG('Wachen und Verwaltung', -4, 4), LG('Pachtausgaben', -15, 5), LG('Sonstige Ausgaben', -13, 6, 'u. a. Alrik 8 D'),
   ];
-  const characters = [seedLydia(), ...seedNpcs()];
-  try { localStorage.setItem('kabash-lydia', '1'); } catch {}
+  const characters = [...seedHeroes(), ...seedNpcs()];
+  try { localStorage.setItem('kabash-heroes-v1', '1'); localStorage.setItem('kabash-lydia', '1'); } catch {}
   const game = [{ id: 1, title: DEFAULT_TITLE, year: 1020, quarter: 1, start_snapshot: {} }];
   const db = { game, resources, worker_categories, buildings, services, ledger, characters, orders: [], journal: [], reports: [] };
   db.game[0].start_snapshot = snapshotOf(db);
@@ -180,10 +189,13 @@ async function migrateResources() {
   // Lydias Porträt eintragen, solange noch keines hinterlegt ist
   const noPic = db.characters.find(c => /Lydia/.test(c.name) && !c.image);
   if (noPic) await put('characters', { ...noPic, image: 'img/lydia.jpg' });
-  // Lydia einmalig ergänzen, falls sie in einem bestehenden Spielstand noch fehlt
+  // Spielercharaktere einmalig ergänzen, falls sie in einem bestehenden Spielstand noch fehlen
   try {
-    if (!localStorage.getItem('kabash-lydia') && !db.characters.some(c => /Lydia/.test(c.name)) && !store.missing?.includes('characters')) {
-      await put('characters', seedLydia()); localStorage.setItem('kabash-lydia', '1');
+    if (!localStorage.getItem('kabash-heroes-v1') && !store.missing?.includes('characters')) {
+      const first = n => n.split(' ')[n.startsWith('Cavalliera') ? 1 : 0];
+      const add = seedHeroes().filter(h => !db.characters.some(c => c.kind === 'held' && c.name.includes(first(h.name))));
+      if (add.length) await put('characters', add);
+      localStorage.setItem('kabash-heroes-v1', '1');
     }
   } catch (e) { /* Tabelle fehlt noch – schema.sql erneut ausführen */ }
   const rows = [];
