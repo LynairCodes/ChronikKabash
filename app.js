@@ -52,12 +52,31 @@ function seedLydia() {
     description: '',
   } });
 }
+/* Hakon – Veteran aus dem Bornland */
+const HAKON = {
+  title: 'Ausbilder und Fährtenleser von Kabash',
+  details: {
+    short: 'Hakon',
+    titles: [
+      'Sohn des Bornlands',
+      'Einstiger Grenzschützer des Bornlands',
+      'Kampferprobter Veteran',
+      'Waffenmeister und Ausbilder des Lehens',
+      'Fährtenleser und Waldläufer von Kabash',
+      'Kenner der Wildnis',
+    ],
+    deeds: [],
+    description: 'Hakon stammt aus dem Bornland und hat dort lange an der Grenze Dienst getan. Aus dieser Zeit bringt er die Erfahrung unzähliger Gefechte mit – und das Wissen, wie man in der Wildnis überlebt, Spuren liest und sich lautlos durchs Unterholz bewegt.\n\nIn Kabash bietet er seine Fähigkeiten dem Lehen an: Er bildet Wachen und Waffenfähige aus, liest Fährten, führt Jagden und Kundschaftergänge und übernimmt alles, was draußen in Wald und Flur zu tun ist.',
+  },
+};
+function seedHakon() { return C('held', 'Hakon Norbask', HAKON.title, '', { sort: 3, image: 'img/hakon.jpg', details: HAKON.details }); }
+
 /* weitere Spielercharaktere – Angaben folgen */
 function seedHeroes() {
   return [
     seedLydia(),
     C('held', 'Alrik von Staubfels', '', '', { sort: 2 }),
-    C('held', 'Hakon Norbask', '', '', { sort: 3 }),
+    seedHakon(),
     C('held', 'Zhadro Bolingares', '', '', { sort: 4 }),
   ];
 }
@@ -186,9 +205,14 @@ async function migrateResources() {
   // ältere Fassung von Lydia (Heldentaten als Liste) auf Titel umstellen
   const oldLydia = db.characters.find(c => /Lydia/.test(c.name) && /Seite der Amazonen/.test(c.details?.deeds?.[0]?.text || ''));
   if (oldLydia) await put('characters', { ...oldLydia, details: { ...oldLydia.details, titles: [...new Set([...LYDIA_TITLES, ...(oldLydia.details.titles || []).filter(t => !['Trägerin des 4. Zeichens'].includes(t))])], deeds: [] } });
-  // Lydias Porträt eintragen, solange noch keines hinterlegt ist
-  const noPic = db.characters.find(c => /Lydia/.test(c.name) && !c.image);
-  if (noPic) await put('characters', { ...noPic, image: 'img/lydia.jpg' });
+  // Hakons Angaben ergänzen, solange sein Heldenblatt noch leer ist
+  const hakon = db.characters.find(c => c.kind === 'held' && /Hakon/.test(c.name) && !c.title && !(c.details?.titles || []).length && !c.details?.description);
+  if (hakon) await put('characters', { ...hakon, title: HAKON.title, details: { ...hakon.details, ...HAKON.details } });
+  // Porträts eintragen, solange noch keines hinterlegt ist
+  for (const [who, pic] of [[/Lydia/, 'img/lydia.jpg'], [/Hakon/, 'img/hakon.jpg']]) {
+    const noPic = db.characters.find(c => c.kind === 'held' && who.test(c.name) && !c.image);
+    if (noPic) await put('characters', { ...noPic, image: pic });
+  }
   // Spielercharaktere einmalig ergänzen, falls sie in einem bestehenden Spielstand noch fehlen
   try {
     if (!localStorage.getItem('kabash-heroes-v1') && !store.missing?.includes('characters')) {
