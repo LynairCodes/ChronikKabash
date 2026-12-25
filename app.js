@@ -124,9 +124,8 @@ function seedNpcs() {
 function seedData() {
   const resources = [
     { key: 'dukaten', name: 'Dukaten', unit: 'D', amount: 400, sort: 1 },
-    { key: 'baumstaemme', name: 'Baumstämme', unit: '', amount: 20, sort: 2 },
+    { key: 'baumstaemme', name: 'Balken', unit: '', amount: 20, sort: 2 },
     { key: 'bretter', name: 'Bretter', unit: '', amount: 0, sort: 3 },
-    { key: 'brennholz', name: 'Brennholz', unit: '', amount: 0, sort: 4 },
     { key: 'bruchstein', name: 'Bruchstein', unit: '', amount: 60, sort: 5 },
     { key: 'ziegel', name: 'Ziegelsteine', unit: '', amount: 0, sort: 6 },
     { key: 'nahrung', name: 'Nahrung', unit: '', amount: 0, sort: 7 },
@@ -177,10 +176,10 @@ function seedData() {
   ];
   const S = (kind, provider, name, input, output, max, sort, description = '') => ({ id: uid(), kind, provider, name, description, input, output, max_per_quarter: max, active: true, sort });
   const services = [
-    S('dienst', 'Sägewerk', 'Rohholz zu Bauholz schneiden', { dukaten: 1, baumstaemme: 1 }, { bretter: 1 }, null, 1, 'Schneiden von Rohholz: 1 D je H.'),
-    S('verkauf', 'Sägewerk', 'Rohholz verkaufen', { baumstaemme: 1 }, { dukaten: 2 }, null, 11),
+    S('dienst', 'Sägewerk', 'Balken zu Brettern schneiden', { dukaten: 1, baumstaemme: 1 }, { bretter: 1 }, null, 1, '1 D je Balken.'),
+    S('verkauf', 'Sägewerk', 'Balken verkaufen', { baumstaemme: 1 }, { dukaten: 2 }, null, 11),
     S('verkauf', 'Bauherren im Umland', 'Bauholz verkaufen', { bretter: 1 }, { dukaten: 3.5 }, null, 12),
-    S('einkauf', 'Holzhändler', 'Baumstämme kaufen', { dukaten: 3 }, { baumstaemme: 1 }, 100, 2),
+    S('einkauf', 'Holzhändler', 'Balken kaufen', { dukaten: 3 }, { baumstaemme: 1 }, 100, 2),
     S('einkauf', 'Steinmetzhütte', 'Bruchstein kaufen', { dukaten: 2 }, { bruchstein: 1 }, 100, 3),
     S('verkauf', 'Kornhändler', 'Nahrung verkaufen', { nahrung: 1 }, { dukaten: 0.5 }, 200, 14),
     S('einkauf', 'Kornhändler', 'Nahrung kaufen', { dukaten: 0.8 }, { nahrung: 1 }, 200, 5),
@@ -200,11 +199,19 @@ function seedData() {
 /* Grundgüter: fehlen sie im Spielstand, werden sie mit Bestand 0 angezeigt
    und beim nächsten Speichern in der Datenbank angelegt. */
 const BASE_RESOURCES = [
-  ['dukaten', 'Dukaten', 'D'], ['baumstaemme', 'Baumstämme', ''], ['bretter', 'Bretter', ''], ['brennholz', 'Brennholz', ''],
+  ['dukaten', 'Dukaten', 'D'], ['baumstaemme', 'Balken', ''], ['bretter', 'Bretter', ''],
   ['bruchstein', 'Bruchstein', ''], ['ziegel', 'Ziegelsteine', ''], ['nahrung', 'Nahrung', ''],
 ];
+/* Umbenennungen und gestrichene Güter (gelten auch für bestehende Spielstände) */
+const RENAMED_RESOURCES = { baumstaemme: ['Balken', ['Baumstämme', 'Holzstämme']], holzstaemme: ['Balken', ['Holzstämme']] };
+const DROPPED_RESOURCES = ['brennholz'];
+const resourceUsed = (d, key) => d.buildings.some(b => (b.levels || []).some(l => ['cost', 'upkeep', 'production'].some(f => Number(l?.[f]?.[key]))) || Number(b.prod_override?.[key]))
+  || d.services.some(sv => Number(sv.input?.[key]) || Number(sv.output?.[key]));
 function normalize(d) {
   for (const t of TABLES) d[t] = d[t] || [];
+  d.resources.forEach(r => { const rn = RENAMED_RESOURCES[r.key]; if (rn && rn[1].includes(r.name)) r.name = rn[0]; });
+  d.resources = d.resources.filter(r => !(DROPPED_RESOURCES.includes(r.key) && !Number(r.amount) && !resourceUsed(d, r.key)));
+  d.services.forEach(sv => { sv.name = String(sv.name).replace(/^(Rohholz|Baumstämme|Holzstämme) (kaufen|verkaufen)$/, 'Balken $2').replace(/^Rohholz zu Bauholz schneiden$/, 'Balken zu Brettern schneiden'); });
   BASE_RESOURCES.forEach(([key, name, unit], i) => {
     if (!d.resources.some(r => r.key === key || String(r.name).toLowerCase() === name.toLowerCase()))
       d.resources.push({ key, name, unit, amount: 0, sort: i + 1 });
@@ -255,8 +262,17 @@ async function migrateResources() {
   } catch (e) { /* ignorieren */ }
   const rows = [];
   const has = (key, name) => db.resources.some(r => r.key === key || r.name.toLowerCase() === name.toLowerCase());
-  const old = db.resources.find(r => r.key === 'holzstaemme' && r.name === 'Holzstämme');
-  if (old) rows.push({ ...old, name: 'Baumstämme' });
+  if (store.kind === 'supabase') {
+    const { data } = await store.sb.from('resources').select('key,name');
+    for (const sr of data || []) {
+      const mem = db.resources.find(r => r.key === sr.key);
+      if (mem && mem.name !== sr.name && RENAMED_RESOURCES[sr.key]) rows.push(mem);                       // Umbenennung speichern
+      if (!mem && DROPPED_RESOURCES.includes(sr.key)) await store.remove('resources', [sr.key]);         // gestrichenes Gut löschen
+    }
+    const { data: svs } = await store.sb.from('services').select('id,name');
+    const renamed = db.services.filter(sv => (svs || []).some(x => x.id === sv.id && x.name !== sv.name));
+    if (renamed.length) await put('services', renamed);
+  } else if (store.kind === 'local') store._save();
   let sort = Math.max(0, ...db.resources.map(r => r.sort || 0));
   void has; void sort;
   // Grundgüter, die nur angezeigt, aber noch nicht gespeichert sind, jetzt anlegen
@@ -1941,7 +1957,7 @@ function buildingForm(b, asNew = false) {
     </fieldset>
 
     <fieldset data-show="ruine neu"><legend data-build-title>Bau / Reparatur</legend>
-      <div class="form-row">${field('i_cost', 'Kosten', it.cost, R, 'Dukaten: 60, Baumstämme: 10')}${field('i_work', 'Benötigte Arbeiter', it.work, W, 'Handwerk und Bauwesen: 10')}</div>
+      <div class="form-row">${field('i_cost', 'Kosten', it.cost, R, 'Dukaten: 60, Balken: 10')}${field('i_work', 'Benötigte Arbeiter', it.work, W, 'Handwerk und Bauwesen: 10')}</div>
     </fieldset>
 
     <fieldset data-show="ruine"><legend>Nutzung als Ruine</legend>
@@ -2000,7 +2016,7 @@ function serviceForm(s) {
     <div class="form-row"><div><label>Anbieter / Gebäude</label><input name="provider" value="${esc(s.provider)}" placeholder="z. B. Sägewerk am Fluss"></div>
     <div><label>Leistung</label><input name="name" value="${esc(s.name)}" placeholder="z. B. Stämme schneiden" required></div></div>
     <label>Beschreibung</label><input name="description" value="${esc(s.description || '')}">
-    <label>Kosten je Einheit</label><input name="input" value="${esc(mapToInput(s.input, db.resources))}" placeholder="Dukaten: 2, Holzstämme: 1">
+    <label>Kosten je Einheit</label><input name="input" value="${esc(mapToInput(s.input, db.resources))}" placeholder="Dukaten: 2, Balken: 1">
     <label>Ertrag je Einheit</label><input name="output" value="${esc(mapToInput(s.output, db.resources))}" placeholder="Bretter: 3">
     <div class="form-row"><div><label>Höchstmenge pro Quartal</label><input name="max" type="number" min="0" value="${s.max_per_quarter ?? ''}" placeholder="leer = unbegrenzt"></div>
     <div><label>Reihenfolge</label><input name="sort" type="number" value="${s.sort ?? 0}"></div>
