@@ -514,9 +514,9 @@ function cycleTheme() {
 
 /* Seiten und Quartalsschritte in der Adresszeile merken (#quartal/handel …),
    damit Neuladen, Lesezeichen und der Zurück-Knopf funktionieren */
-const SLUGS = { overview: 'uebersicht', quarter: 'quartal', buildings: 'gebaeude', figures: 'figuren', chronicle: 'chronik', admin: 'verwaltung' };
+const SLUGS = { overview: 'uebersicht', quarter: 'quartal', buildings: 'gebaeude', figures: 'charaktere', chronicle: 'chronik', admin: 'verwaltung' };
 const STEP_SLUGS = { build: 'bauen', people: 'einwohner', yields: 'ertraege', trade: 'handel', close: 'abschluss' };
-const OLD_SLUGS = { einwohner: ['quarter', 'people'], handel: ['quarter', 'trade'], finanzen: ['quarter', 'close'], helden: ['figures'], npcs: ['figures'], berichte: ['chronicle'] };
+const OLD_SLUGS = { einwohner: ['quarter', 'people'], handel: ['quarter', 'trade'], finanzen: ['quarter', 'close'], helden: ['figures'], npcs: ['figures'], figuren: ['figures'], berichte: ['chronicle'] };
 let currentStep = 'build';
 function routeFromHash() {
   const [a, b] = location.hash.slice(1).split('/');
@@ -941,7 +941,7 @@ function viewFigures() {
   const npcHtml = Object.entries(groups).map(([gname, cs]) => `<h3 class="sub-head">${esc(gname)}</h3>
     <div class="people-grid">${cs.map(c => personTile(c, E, false)).join('')}</div>`).join('');
   const add = E && heroes.length < 4 ? `<button class="person add-tile" data-action="new-person" data-kind="held"><span>+</span>Held anlegen</button>` : '';
-  return `${pageHead('Figuren', 'Die Helden von Kabash und die Menschen, mit denen sie zu tun haben.',
+  return `${pageHead('Charaktere', 'Die Helden von Kabash und die Menschen, mit denen sie zu tun haben.',
       E ? `<button class="btn" data-action="new-person" data-kind="held">+ Held</button><button class="btn primary" data-action="new-person" data-kind="npc">+ NPC</button>` : '')}
     <section><h2 class="cat-head">Helden <span class="chip-n">${heroes.length}</span></h2>
       <div class="people-grid heroes">${heroes.map(c => personTile(c, E, true)).join('')}${add}</div></section>
@@ -2051,6 +2051,9 @@ document.addEventListener('input', e => {
   inp.classList.toggle('changed', Number(inp.value) !== Number(staffedYield(b)[inp.dataset.res] ?? 0));
 });
 
+/* Aktionen, die nur etwas anzeigen – auch ohne Anmeldung erlaubt */
+const READ_ONLY_ACTIONS = ['login', 'open-report', 'hero', 'zoom', 'bfilter'];
+
 document.addEventListener('click', async e => {
   const tab = e.target.closest('#tabs button, [data-goto]');
   if (tab) {
@@ -2060,7 +2063,7 @@ document.addEventListener('click', async e => {
   }
   const el = e.target.closest('[data-action]');
   if (!el || !actions[el.dataset.action]) return;
-  if (el.dataset.action !== 'login' && el.dataset.action !== 'open-report' && !canEdit()) return;
+  if (!READ_ONLY_ACTIONS.includes(el.dataset.action) && !canEdit()) return;
   try { await actions[el.dataset.action](el.dataset.id, el); }
   catch (ex) { console.error(ex); toast(ex.message, true); if (store.kind === 'supabase') await reload(); }
 });

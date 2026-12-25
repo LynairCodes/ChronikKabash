@@ -23,7 +23,7 @@ Eine Website zur Verwaltung meines Lehens als rundenbasiertes Aufbauspiel. Eine 
 | **Übersicht** | Lagebild: Schatzkammer, Quartalsergebnis, Einwohner, Gebäude, Lager und was noch ansteht |
 | **Quartal** | Der geführte Ablauf in fünf Schritten (siehe unten) |
 | **Gebäude** | Katalog mit Bildern und Texten, filterbar nach In Betrieb, Ruinen, Baupläne, Im Bau |
-| **Figuren** | Helden mit Heldenblatt, NPCs nach Gruppen |
+| **Charaktere** | Helden mit Heldenblatt, NPCs nach Gruppen |
 | **Chronik** | Journal des laufenden Quartals und alle Quartalsberichte |
 | ⚙ **Verwaltung** | Güter, Bereiche der Einwohner, Spielstand, Sicherung |
 
