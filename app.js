@@ -45,12 +45,11 @@ const FIXED = {
 };
 /* Lydia – die Lehnsherrin */
 const LYDIA_TITLES = [
-  'Cavalliera',
-  'Lehnsherrin von Kabash',
+  'Cavalliera - Lehnsherrin von Kabash',
   'Kampfschwester der Amazonen zu Kurkum',
-  'Trägerin des Vierten Zeichens',
   'Rechte Schwinge Borons',
-  'Trägerin geweihter Enduriumwaffen',
+  'Trägerin des Vierten Zeichens',
+  'Trägerin von Zorn der Nacht und Tanz des Windes',
   'Erneuerin von Bastrabuns Bann',
 ];
 function seedLydia() {
@@ -63,14 +62,13 @@ function seedLydia() {
 }
 /* Hakon – Veteran aus dem Bornland */
 const HAKON = {
-  title: 'Ausbilder und Fährtenleser von Kabash',
+  title: 'Landhüter und Wildmeister von Kabash',
   details: {
     short: 'Hakon',
     titles: [
-      'Sohn des Bornlands',
-      'Einstiger Grenzschützer des Bornlands',
+      'Grenzschützer des Bornlands',
       'Kampferprobter Veteran',
-      'Waffenmeister und Ausbilder des Lehens',
+      'Ausbilder für Nah-/Fernkampfwaffen',
       'Fährtenleser und Waldläufer von Kabash',
       'Kenner der Wildnis',
     ],
