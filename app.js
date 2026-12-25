@@ -34,6 +34,15 @@ const B = (name, category, level, levels, o = {}) => ({ id: uid(), name, categor
 
 const LG = (name, amount, sort, note = '') => ({ id: uid(), name, amount, cadence: 'quartal', note, active: true, sort });
 const C = (kind, name, title, group_name = '', o = {}) => ({ id: uid(), kind, name, title, group_name, player: '', image: '', notes: '', sort: 0, ...o });
+/* Fest eingebaute Charaktere – feste IDs, damit Änderungen (Bild, Titel …) in der Datenbank
+   dem richtigen Charakter zugeordnet werden. Sie erscheinen immer, auch bei leerer Datenbank. */
+const FIXED = {
+  lydia: '0b5e0c1a-1d1a-4c00-8000-000000000001', alrik: '0b5e0c1a-1d1a-4c00-8000-000000000002',
+  hakon: '0b5e0c1a-1d1a-4c00-8000-000000000003', zhadro: '0b5e0c1a-1d1a-4c00-8000-000000000004',
+  piro: '0b5e0c1a-1d1a-4c00-8000-000000000011', tanglan: '0b5e0c1a-1d1a-4c00-8000-000000000012',
+  xyston: '0b5e0c1a-1d1a-4c00-8000-000000000013', faldro: '0b5e0c1a-1d1a-4c00-8000-000000000014',
+  alricio: '0b5e0c1a-1d1a-4c00-8000-000000000015',
+};
 /* Lydia – die Lehnsherrin */
 const LYDIA_TITLES = [
   'Cavalliera',
@@ -45,7 +54,7 @@ const LYDIA_TITLES = [
   'Erneuerin von Bastrabuns Bann',
 ];
 function seedLydia() {
-  return C('held', 'Cavalliera Lydia della Kabash d\'Ala Nera', 'Lehnsherrin von Kabash', '', { sort: 1, image: 'img/lydia.jpg', details: {
+  return C('held', 'Cavalliera Lydia della Kabash d\'Ala Nera', 'Lehnsherrin von Kabash', '', { id: FIXED.lydia, sort: 1, image: 'img/lydia.jpg', details: {
     short: 'Lydia',
     titles: LYDIA_TITLES,
     deeds: [],
@@ -69,24 +78,48 @@ const HAKON = {
     description: 'Hakon stammt aus dem Bornland und hat dort lange an der Grenze Dienst getan. Aus dieser Zeit bringt er die Erfahrung unzähliger Gefechte mit – und das Wissen, wie man in der Wildnis überlebt, Spuren liest und sich lautlos durchs Unterholz bewegt.\n\nIn Kabash bietet er seine Fähigkeiten dem Lehen an: Er bildet Wachen und Waffenfähige aus, liest Fährten, führt Jagden und Kundschaftergänge und übernimmt alles, was draußen in Wald und Flur zu tun ist.',
   },
 };
-function seedHakon() { return C('held', 'Hakon Norbask', HAKON.title, '', { sort: 3, image: 'img/hakon.jpg', details: HAKON.details }); }
+function seedHakon() { return C('held', 'Hakon Norbask', HAKON.title, '', { id: FIXED.hakon, sort: 3, image: 'img/hakon.jpg', details: HAKON.details }); }
+
+/* Alle Charaktere: eingebaute + eigene. Ein Datenbank-Eintrag mit gleicher ID (oder gleichem Namen
+   aus älteren Spielständen) überschreibt den eingebauten – leere Felder fallen auf den Code zurück. */
+let _builtins = null;
+const builtinCharacters = () => (_builtins ||= [...seedHeroes(), ...seedNpcs()]);
+function allCharacters() {
+  const rows = db.characters || [], used = new Set(), out = [];
+  const norm = n => String(n || '').toLowerCase().replace(/[^a-zäöüß]/g, '');
+  for (const bi of builtinCharacters()) {
+    const r = rows.find(x => x.id === bi.id) || rows.find(x => !used.has(x.id) && x.kind === bi.kind &&
+      (norm(x.name) === norm(bi.name) || (bi.details?.short && String(x.name).includes(bi.details.short))));
+    if (r) used.add(r.id);
+    const rd = r?.details || {};
+    const c = !r ? { ...bi, builtin: true } : { ...bi, ...r, builtin: true,
+      title: r.title || bi.title, image: r.image || bi.image,
+      details: { ...bi.details, ...rd,
+        titles: rd.titles?.length ? rd.titles : (bi.details?.titles || []),
+        description: rd.description || bi.details?.description || '', short: rd.short || bi.details?.short || '' } };
+    if (!c.details?.hidden) out.push(c);
+  }
+  for (const r of rows) if (!used.has(r.id) && !r.details?.hidden) out.push(r);
+  return out;
+}
+const plainRow = c => { const { builtin, ...row } = c; return row; };
 
 /* weitere Spielercharaktere – Angaben folgen */
 function seedHeroes() {
   return [
     seedLydia(),
-    C('held', 'Alrik von Staubfels', '', '', { sort: 2 }),
+    C('held', 'Alrik von Staubfels', '', '', { id: FIXED.alrik, sort: 2 }),
     seedHakon(),
-    C('held', 'Zhadro Bolingares', '', '', { sort: 4 }),
+    C('held', 'Zhadro Bolingares', '', '', { id: FIXED.zhadro, sort: 4 }),
   ];
 }
 function seedNpcs() {
   return [
-    C('npc', 'Piro Marvinko', 'Verwaltungsbeamter', 'Verwaltung', { sort: 1 }),
-    C('npc', 'Tanglan Patavena', 'Verwaltungsbeamter', 'Verwaltung', { sort: 2 }),
-    C('npc', "Xyston A'Efferderis dylli Pailos", 'Verwaltungsbeamter', 'Verwaltung', { sort: 3 }),
-    C('npc', 'Faldro Hylailos', 'Büttel', 'Wache und Sicherheit', { sort: 4 }),
-    C('npc', 'Alricio dy Vardell', 'Truppführer des Eisenbunds', 'Eisenbund', { sort: 5 }),
+    C('npc', 'Piro Marvinko', 'Verwaltungsbeamter', 'Verwaltung', { id: FIXED.piro, sort: 1 }),
+    C('npc', 'Tanglan Patavena', 'Verwaltungsbeamter', 'Verwaltung', { id: FIXED.tanglan, sort: 2 }),
+    C('npc', "Xyston A'Efferderis dylli Pailos", 'Verwaltungsbeamter', 'Verwaltung', { id: FIXED.xyston, sort: 3 }),
+    C('npc', 'Faldro Hylailos', 'Büttel', 'Wache und Sicherheit', { id: FIXED.faldro, sort: 4 }),
+    C('npc', 'Alricio dy Vardell', 'Truppführer des Eisenbunds', 'Eisenbund', { id: FIXED.alricio, sort: 5 }),
   ];
 }
 
@@ -158,8 +191,7 @@ function seedData() {
     LG('Gräfliche Abgaben', -18, 1), LG('Pacht und sonstige Einnahmen', 13, 2), LG('Sonstige Einnahmen', 6, 3),
     LG('Wachen und Verwaltung', -4, 4), LG('Pachtausgaben', -15, 5), LG('Sonstige Ausgaben', -13, 6, 'u. a. Alrik 8 D'),
   ];
-  const characters = [...seedHeroes(), ...seedNpcs()];
-  try { localStorage.setItem('kabash-heroes-v1', '1'); localStorage.setItem('kabash-lydia', '1'); } catch {}
+  const characters = [];   // eingebaute Charaktere kommen aus dem Code, siehe allCharacters()
   const game = [{ id: 1, title: DEFAULT_TITLE, year: 1020, quarter: 1, start_snapshot: {} }];
   const db = { game, resources, worker_categories, buildings, services, ledger, characters, orders: [], journal: [], reports: [] };
   db.game[0].start_snapshot = snapshotOf(db);
@@ -205,9 +237,6 @@ async function migrateResources() {
   // ältere Fassung von Lydia (Heldentaten als Liste) auf Titel umstellen
   const oldLydia = db.characters.find(c => /Lydia/.test(c.name) && /Seite der Amazonen/.test(c.details?.deeds?.[0]?.text || ''));
   if (oldLydia) await put('characters', { ...oldLydia, details: { ...oldLydia.details, titles: [...new Set([...LYDIA_TITLES, ...(oldLydia.details.titles || []).filter(t => !['Trägerin des 4. Zeichens'].includes(t))])], deeds: [] } });
-  // Hakons Angaben ergänzen, solange sein Heldenblatt noch leer ist
-  const hakon = db.characters.find(c => c.kind === 'held' && /Hakon/.test(c.name) && !c.title && !(c.details?.titles || []).length && !c.details?.description);
-  if (hakon) await put('characters', { ...hakon, title: HAKON.title, details: { ...hakon.details, ...HAKON.details } });
   // Einheiten bei Baumstämmen, Bruchstein und Ziegelsteinen entfernen (einmalig)
   try {
     if (!localStorage.getItem('kabash-units-v1')) {
@@ -216,20 +245,6 @@ async function migrateResources() {
       localStorage.setItem('kabash-units-v1', '1');
     }
   } catch (e) { /* ignorieren */ }
-  // Porträts eintragen, solange noch keines hinterlegt ist
-  for (const [who, pic] of [[/Lydia/, 'img/lydia.jpg'], [/Hakon/, 'img/hakon.jpg']]) {
-    const noPic = db.characters.find(c => c.kind === 'held' && who.test(c.name) && !c.image);
-    if (noPic) await put('characters', { ...noPic, image: pic });
-  }
-  // Spielercharaktere einmalig ergänzen, falls sie in einem bestehenden Spielstand noch fehlen
-  try {
-    if (!localStorage.getItem('kabash-heroes-v1') && !store.missing?.includes('characters')) {
-      const first = n => n.split(' ')[n.startsWith('Cavalliera') ? 1 : 0];
-      const add = seedHeroes().filter(h => !db.characters.some(c => c.kind === 'held' && c.name.includes(first(h.name))));
-      if (add.length) await put('characters', add);
-      localStorage.setItem('kabash-heroes-v1', '1');
-    }
-  } catch (e) { /* Tabelle fehlt noch – schema.sql erneut ausführen */ }
   const rows = [];
   const has = (key, name) => db.resources.some(r => r.key === key || r.name.toLowerCase() === name.toLowerCase());
   const old = db.resources.find(r => r.key === 'holzstaemme' && r.name === 'Holzstämme');
@@ -934,8 +949,9 @@ function heroSheet(c) {
 
 function viewFigures() {
   const E = canEdit();
-  const heroes = db.characters.filter(c => c.kind === 'held').sort(bySort);
-  const npcs = db.characters.filter(c => c.kind !== 'held').sort(bySort);
+  const chars = allCharacters();
+  const heroes = chars.filter(c => c.kind === 'held').sort(bySort);
+  const npcs = chars.filter(c => c.kind !== 'held').sort(bySort);
   const groups = {};
   for (const c of npcs) (groups[c.group_name || 'Weitere'] ||= []).push(c);
   const npcHtml = Object.entries(groups).map(([gname, cs]) => `<h3 class="sub-head">${esc(gname)}</h3>
@@ -946,13 +962,13 @@ function viewFigures() {
     <section><h2 class="cat-head">Helden <span class="chip-n">${heroes.length}</span></h2>
       <div class="people-grid heroes">${heroes.map(c => personTile(c, E, true)).join('')}${add}</div></section>
     <section><h2 class="cat-head">NPCs <span class="chip-n">${npcs.length}</span></h2>
-      ${npcHtml || `<div class="card"><p class="empty">Noch keine NPCs.</p>${E ? `<button class="btn" data-action="seed-npcs">NPCs aus dem Discord übernehmen</button>` : ''}</div>`}</section>`;
+      ${npcHtml || `<div class="card"><p class="empty">Noch keine NPCs.</p></div>`}</section>`;
 }
 function personForm(c, kind = 'npc') {
   const isNew = !c; kind = c?.kind || kind;
   const hero = kind === 'held';
-  c = c || { id: uid(), kind, name: '', title: '', group_name: '', player: '', image: '', notes: '', sort: db.characters.length + 1 };
-  const groups = [...new Set(db.characters.map(x => x.group_name).filter(Boolean))];
+  c = c || { id: uid(), kind, name: '', title: '', group_name: '', player: '', image: '', notes: '', sort: allCharacters().length + 1 };
+  const groups = [...new Set(allCharacters().map(x => x.group_name).filter(Boolean))];
   modal(isNew ? (hero ? 'Held anlegen' : 'NPC anlegen') : c.name, `
     <div class="form-row"><div><label>Name</label><input name="name" value="${esc(c.name)}" required></div>
     <div><label>${hero ? 'Profession / Rolle' : 'Amt / Rolle'}</label><input name="title" value="${esc(c.title)}" placeholder="${hero ? 'z. B. Lehnsherrin, Magierin' : 'z. B. Büttel'}"></div>
@@ -967,10 +983,13 @@ function personForm(c, kind = 'npc') {
     <div class="form-row"><div style="max-width:9rem"><label>Reihenfolge</label><input name="sort" type="number" value="${c.sort ?? 0}"></div></div>
     ${isNew ? '' : `<p class="row"><button type="button" class="btn danger" data-del>${hero ? 'Held' : 'NPC'} löschen</button></p>`}`, {
     onOpen: f => { wireImageField(f); f.querySelector('[data-del]')?.addEventListener('click', async () => {
-      if (!confirm(`„${c.name}“ löschen?`)) return; await del('characters', c.id); $('#modal').close(); render(); }); },
+      if (!confirm(`„${c.name}“ löschen?`)) return;
+      if (c.builtin) await put('characters', { ...plainRow(c), details: { ...(c.details || {}), hidden: true } });   // eingebaute nur ausblenden
+      else await del('characters', c.id);
+      $('#modal').close(); render(); }); },
     onSubmit: async f => {
       const name = val(f, 'name'); if (!name) throw new Error('Bitte einen Namen angeben.');
-      await put('characters', { ...c, name, title: val(f, 'title'), player: '', group_name: hero ? '' : val(f, 'group_name'),
+      await put('characters', { ...plainRow(c), name, title: val(f, 'title'), player: '', group_name: hero ? '' : val(f, 'group_name'),
         image: imageValue(f), notes: val(f, 'notes'), sort: Math.floor(num(f, 'sort', 0)),
         details: hero ? {
           ...(c.details || {}), short: val(f, 'short'), description: val(f, 'description'),
@@ -1554,8 +1573,8 @@ const actions = {
   },
   zoom(_, el) { modal(el.dataset.title || 'Bild', `<img class="zoom-img" src="${esc(el.dataset.src)}" alt="">`, { wide: true }); },
   'new-person'(_, el) { personForm(null, el?.dataset.kind || 'npc'); },
-  'edit-person'(id) { personForm(db.characters.find(x => x.id === id)); },
-  hero(id) { heroSheet(db.characters.find(x => x.id === id)); },
+  'edit-person'(id) { personForm(allCharacters().find(x => x.id === id)); },
+  hero(id) { heroSheet(allCharacters().find(x => x.id === id)); },
   async 'seed-npcs'() { await put('characters', seedNpcs()); render(); },
   async 'seed-ledger'() { await put('ledger', seedData().ledger); render(); },
   'new-ledger'() { ledgerForm(null); },
