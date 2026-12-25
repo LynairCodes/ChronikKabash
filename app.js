@@ -1154,19 +1154,22 @@ function plansDirty() {
 /* ---------------------------------------------------------------------
    Quartalsberichte
    --------------------------------------------------------------------- */
+const DISCORD_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19.3 5.3A16.6 16.6 0 0 0 15.2 4l-.5 1a15.4 15.4 0 0 0-5.4 0l-.5-1a16.5 16.5 0 0 0-4.1 1.3C2.1 9.2 1.4 13 1.7 16.8a16.7 16.7 0 0 0 5 2.5l1.1-1.7a10.8 10.8 0 0 1-1.7-.8l.4-.3a11.9 11.9 0 0 0 10.2 0l.4.3a10.8 10.8 0 0 1-1.7.8l1.1 1.7a16.6 16.6 0 0 0 5-2.5c.4-4.4-.7-8.2-3-11.5zM8.5 14.5c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2zm7 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2z"/></svg>';
 function viewChronicle() {
   const g = game(), E = canEdit();
   const reps = [...db.reports].sort((a, b) => b.year - a.year || b.quarter - a.quarter);
   const sel = reps.find(r => r.id === openReportId) || reps[0];
   const list = reps.map(r => `<button class="rep-item ${r.id === sel?.id ? 'on' : ''}" data-action="open-report" data-id="${r.id}">
-    <span>${qLabel(r.year, r.quarter)}</span><span class="small ${quarterResult(r) < 0 ? 'neg' : 'pos'}">${signedD(quarterResult(r))}</span></button>`).join('');
+    <span>${qLabel(r.year, r.quarter)}${r.data?.discord_posted_at ? ' <span class="dc-mark" title="in Discord gepostet">' + DISCORD_ICON + '</span>' : ''}</span><span class="small ${quarterResult(r) < 0 ? 'neg' : 'pos'}">${signedD(quarterResult(r))}</span></button>`).join('');
   return `${pageHead('Chronik', 'Was im laufenden Quartal geschehen ist – und die Berichte aller abgeschlossenen Quartale.',
       E ? `<button class="btn" data-action="booking">+ Ereignis</button>` : '')}
     <details class="fold card-fold" open><summary>Journal ${qLabel(g.year, g.quarter)} <span class="fold-count">· laufendes Quartal</span></summary>
       <div class="fold-body">${journalList()}</div></details>
     ${reps.length ? `<div class="report-layout" style="margin-top:1rem">
       <nav class="report-list no-print" aria-label="Quartalsberichte">${list}</nav>
-      <div>${renderReport(sel)}<div class="actions no-print"><button class="btn" onclick="window.print()">Drucken / als PDF</button></div></div></div>`
+      <div>${renderReport(sel)}<div class="actions no-print"><button class="btn" onclick="window.print()">Drucken / als PDF</button>
+        ${E ? `<button class="btn discord-btn" data-action="discord-post" data-id="${sel.id}">${DISCORD_ICON} In Discord posten</button>
+        ${sel.data?.discord_posted_at ? `<span class="small muted">gepostet am ${new Date(sel.data.discord_posted_at).toLocaleDateString('de-DE')}</span>` : ''}` : ''}</div></div></div>`
     : `<section class="card" style="margin-top:1rem"><p class="empty">Noch keine Berichte. Der erste entsteht, wenn ${qLabel(g.year, g.quarter)} abgeschlossen wird.</p></section>`}`;
 }
 
@@ -1291,6 +1294,166 @@ function viewQuarter() {
 }
 
 /* ---------------------------------------------------------------------
+   Discord: Quartalsbericht als Embeds posten
+   Die Webhook-Adresse liegt geschützt in „private_settings“ (nur für
+   Angemeldete lesbar) bzw. im Demo-Modus im eigenen Browser.
+   --------------------------------------------------------------------- */
+const WEBHOOK_KEY = 'discord_webhook';
+let privateSettings = null;
+async function getSetting(key) {
+  if (store.kind === 'local') { try { return localStorage.getItem('kabash-' + key) || ''; } catch { return ''; } }
+  if (!session) return '';
+  if (!privateSettings) {
+    const { data, error } = await store.sb.from('private_settings').select('*');
+    if (error) throw new Error('Für Discord bitte schema.sql im Supabase SQL-Editor noch einmal ausführen (Tabelle „private_settings“ fehlt).');
+    privateSettings = Object.fromEntries((data || []).map(r => [r.key, r.value]));
+  }
+  return privateSettings[key] || '';
+}
+async function setSetting(key, value) {
+  if (store.kind === 'local') { try { value ? localStorage.setItem('kabash-' + key, value) : localStorage.removeItem('kabash-' + key); } catch {} return; }
+  const { error } = value ? await store.sb.from('private_settings').upsert({ key, value }) : await store.sb.from('private_settings').delete().eq('key', key);
+  if (error) throw new Error('Speichern fehlgeschlagen: ' + error.message);
+  privateSettings = { ...(privateSettings || {}), [key]: value };
+}
+const isWebhook = u => /^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+/.test(u);
+const siteUrl = (path = '') => /^https?:/.test(location.protocol) ? new URL(path, location.href.split('#')[0]).href : '';
+
+/* Bericht → Discord-Nachricht. Grenzen: 10 Embeds, 6000 Zeichen gesamt, 4096 je Beschreibung. */
+function discordPayload(r) {
+  const d = r.data || {}, C = { wine: 0x7a2430, gold: 0xa8802a, green: 0x3f6b3a, blue: 0x2f5470, stone: 0x6d5a43, red: 0xa0302a };
+  const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+  const lines = (arr, n = 900) => { let out = ''; for (const l of arr) { if ((out + l).length > n) { out += '\n…'; break; } out += (out ? '\n' : '') + l; } return out; };
+  const D = a => `${a > 0 ? '+' : a < 0 ? '−' : '±'}${fmt(Math.abs(a))} D`;
+  const result = quarterResult(r);
+  const rn = k => d.names?.resources?.[k] || resName(k), wn = k => d.names?.workers?.[k] || catName(k);
+  const sumW = m => Object.values(m || {}).reduce((a, v) => a + Number(v || 0), 0);
+  const done = (d.construction || []).filter(c => c.done), wip = (d.construction || []).filter(c => !c.done);
+  const embeds = [];
+
+  // 1) Überblick
+  const highlights = [
+    done.length ? `🏰 **Fertig:** ${done.map(c => c.name).join(', ')}` : '',
+    d.started?.length ? `🔨 **Begonnen:** ${d.started.join(', ')}` : '',
+    wip.length ? `🧱 **Im Bau:** ${wip.map(c => c.name).join(', ')}` : '',
+    (d.journal || []).filter(j => j.kind !== 'bau').length ? `📖 **Ereignisse:** ${(d.journal || []).filter(j => j.kind !== 'bau').length}` : '',
+    (d.warnings || []).length ? `⚠️ **Hinweise:** ${(d.warnings || []).length}` : '',
+  ].filter(Boolean);
+  const dStart = d.start?.resources?.dukaten ?? 0, dEnd = d.end?.resources?.dukaten ?? 0;
+  const pStart = sumW(d.start?.workers), pEnd = sumW(d.end?.workers);
+  embeds.push({
+    title: cut(`📜 Quartalsbericht ${qLabel(r.year, r.quarter)}`, 256), url: siteUrl() ? siteUrl() + '#chronik' : undefined, color: C.wine,
+    description: cut(`*${MONTHS[r.quarter - 1]} · ${d.title || DEFAULT_TITLE}*\n\n${highlights.join('\n') || 'Ein ruhiges Quartal.'}`, 1500),
+    fields: [
+      { name: '💰 Quartalsergebnis', value: `**${D(result)}**`, inline: true },
+      { name: '🏦 Schatzkammer', value: `${fmt(dStart)} → **${fmt(dEnd)} D**`, inline: true },
+      { name: '👥 Einwohner', value: `**${fmt(pEnd)}**${pEnd !== pStart ? ` (${pEnd > pStart ? '+' : '−'}${fmt(Math.abs(pEnd - pStart))})` : ''}`, inline: true },
+    ],
+    thumbnail: siteUrl() ? { url: siteUrl('img/wappen.png') } : undefined,
+  });
+
+  // 2) Einnahmen & Ausgaben
+  if (d.finance?.length) embeds.push({ title: '💰 Einnahmen & Ausgaben', color: C.gold,
+    fields: d.finance.slice(0, 6).map(g => ({ name: `${g.title} · ${D(g.lines.reduce((a, l) => a + l.amount, 0))}`,
+      value: lines(g.lines.map(l => `${l.amount < 0 ? '🔻' : '🔹'} ${l.text} — **${D(l.amount)}**`), 1000) })),
+    footer: { text: `Quartalsergebnis ${D(result)}` } });
+
+  // 3) Bauwesen
+  const build = [
+    ...done.map(c => `✅ **${c.name}** – ${c.repair === false ? 'fertig gebaut' : 'repariert, jetzt intakt'}${c.staff_text ? ` (${c.staff_text})` : ''}`),
+    ...wip.map(c => c.idle ? `⏸️ **${c.name}** – Arbeit ruhte (noch offen: ${c.left_text})` : `🧱 **${c.name}** – gearbeitet: ${c.worked_text}; noch offen: ${c.left_text}`),
+  ];
+  if (build.length) embeds.push({ title: '🏗️ Bauwesen', color: C.stone, description: lines(build, 1500) });
+
+  // 4) Erträge
+  const prod = (d.production || []).map(p => p.ok
+    ? `🌾 **${p.name}**: ${p.production_text}${p.staffing ? ` *(${p.staffing})*` : ''}${p.upkeep_text && p.upkeep_text !== '—' ? ` · Verbrauch ${p.upkeep_text}` : ''}`
+    : `❌ **${p.name}**: ${p.reason}`);
+  if (prod.length) embeds.push({ title: '🌾 Erträge der Betriebe', color: C.green, description: lines(prod, 1500) });
+
+  // 5) Handel
+  const tl = o => `${o.ok ? '' : '⚠️ '}${fmt(o.done ?? o.quantity)}${o.done != null && o.done !== o.quantity ? `/${fmt(o.quantity)}` : ''}× ${o.name} (${o.provider})${o.done ? `: ${o.output_text} für ${o.input_text}` : ''}${o.reason ? ` – ${o.reason}` : ''}`;
+  const tradeFields = [];
+  if (d.sales?.length) tradeFields.push({ name: '📤 Verkäufe', value: lines(d.sales.map(tl), 1000) });
+  if (d.orders?.length) tradeFields.push({ name: '📥 Einkäufe & Dienstleistungen', value: lines(d.orders.map(tl), 1000) });
+  if (tradeFields.length) embeds.push({ title: '⚖️ Handel', color: C.blue, fields: tradeFields });
+
+  // 6) Lager & Einwohner als kleine Tabellen
+  const pad = (t, n, right) => { t = String(t); t = t.length > n ? t.slice(0, n - 1) + '…' : t; return right ? t.padStart(n) : t.padEnd(n); };
+  const resKeys = [...new Set([...Object.keys(d.start?.resources || {}), ...Object.keys(d.end?.resources || {})])];
+  const resTable = ['Gut           Beginn   Ende      ±', ...resKeys.map(k => {
+    const a = d.start?.resources?.[k] ?? 0, b = d.end?.resources?.[k] ?? 0, x = b - a;
+    return `${pad(rn(k), 13)}${pad(fmt(a), 7, true)}${pad(fmt(b), 7, true)}${pad(x ? (x > 0 ? '+' : '−') + fmt(Math.abs(x)) : '·', 7, true)}`; })].join('\n');
+  const wKeys = Object.keys(d.end?.workers || {});
+  const popTable = ['Bereich                    Anzahl  Frei', ...wKeys.map(k => {
+    const n = d.end.workers[k] ?? 0, fr = n - (d.bound?.[k] ?? 0);
+    return `${pad(wn(k), 26)}${pad(fmt(n), 7, true)}${pad(fmt(fr), 6, true)}`; })].join('\n');
+  embeds.push({ title: '📦 Lager & Einwohner', color: C.stone, fields: [
+    { name: 'Lager', value: cut('```\n' + resTable + '\n```', 1024) },
+    { name: 'Einwohner', value: cut('```\n' + popTable + '\n```', 1024) },
+  ] });
+
+  // 7) Ereignisse & Hinweise
+  const ev = [...(d.journal || []).filter(j => j.kind !== 'bau').map(j => `• ${j.text}${j.changes_text ? ` *(${j.changes_text})*` : ''}`), ...(d.warnings || []).map(w => `⚠️ ${w}`)];
+  if (ev.length) embeds.push({ title: '📖 Ereignisse & Hinweise', color: C.red, description: lines(ev, 1500) });
+
+  // Zeichenlimit von Discord (6000) einhalten
+  const size = () => JSON.stringify(embeds.map(e => [e.title, e.description, e.footer?.text, (e.fields || []).map(f => f.name + f.value)])).length;
+  for (const e of embeds) if (size() > 5800 && e.description) e.description = cut(e.description, 600);
+  embeds[embeds.length - 1].footer = { text: `${d.title || DEFAULT_TITLE} · Chronik` };
+  embeds[embeds.length - 1].timestamp = new Date(r.created_at || Date.now()).toISOString();
+  const avatar = siteUrl('img/wappen.png');
+  return { username: 'Chronist von Kabash', ...(avatar ? { avatar_url: avatar } : {}), embeds: JSON.parse(JSON.stringify(embeds)) };
+}
+
+/* Vorschau im Discord-Look */
+function discordMd(t) {
+  return esc(t || '').replace(/```\n?([\s\S]*?)```/g, (_, c) => `<pre>${c}</pre>`).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>').replace(/\n/g, '<br>').replace(/<pre>([\s\S]*?)<\/pre>/g, (_, c) => `<pre>${c.replace(/<br>/g, '\n')}</pre>`);
+}
+function discordPreview(payload) {
+  const hex = n => '#' + n.toString(16).padStart(6, '0');
+  return `<div class="dc"><div class="dc-head"><img src="img/wappen.png" alt=""><strong>${esc(payload.username)}</strong><span class="dc-bot">APP</span></div>
+    ${payload.embeds.map(e => `<div class="dc-embed" style="border-left-color:${hex(e.color || 0x7a2430)}">
+      ${e.thumbnail ? '<img class="dc-thumb" src="img/wappen.png" alt="">' : ''}
+      ${e.title ? `<div class="dc-title">${discordMd(e.title)}</div>` : ''}
+      ${e.description ? `<div class="dc-desc">${discordMd(e.description)}</div>` : ''}
+      ${(e.fields || []).length ? `<div class="dc-fields">${e.fields.map(f => `<div class="dc-field ${f.inline ? 'inline' : ''}"><div class="dc-fname">${discordMd(f.name)}</div><div class="dc-fval">${discordMd(f.value)}</div></div>`).join('')}</div>` : ''}
+      ${e.footer ? `<div class="dc-foot">${esc(e.footer.text)}</div>` : ''}</div>`).join('')}</div>`;
+}
+async function sendToDiscord(url, payload) {
+  // als Formular mit payload_json: kein CORS-Vorabaufruf nötig; die Antwort bleibt dabei unlesbar (no-cors)
+  const fd = new FormData(); fd.append('payload_json', JSON.stringify(payload));
+  await fetch(url, { method: 'POST', body: fd, mode: 'no-cors' });
+}
+function webhookForm(after) {
+  modal('Discord verbinden', `
+    <p>Damit die Seite in euren Channel posten kann, braucht sie einen <strong>Webhook</strong>:</p>
+    <ol class="small"><li>In Discord: Rechtsklick auf den Channel → <em>Kanal bearbeiten</em> → <em>Integrationen</em> → <em>Webhooks</em> → <em>Neuer Webhook</em></li>
+      <li>Optional Namen und Bild ändern, dann <em>Webhook-URL kopieren</em></li><li>Hier einfügen und speichern</li></ol>
+    <label>Webhook-URL</label><input name="url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off">
+    <p class="hint">${store.kind === 'local' ? 'Im Demo-Modus nur in diesem Browser gespeichert.' : 'Wird geschützt gespeichert – nur angemeldet lesbar, nicht öffentlich.'}</p>`, {
+    submitLabel: 'Speichern', onSubmit: async f => {
+      const u = val(f, 'url'); if (!isWebhook(u)) throw new Error('Das sieht nicht nach einer Discord-Webhook-URL aus.');
+      await setSetting(WEBHOOK_KEY, u); toast('Discord verbunden.'); if (after) setTimeout(after, 50);
+    } });
+}
+async function discordPost(id) {
+  const r = db.reports.find(x => x.id === id); if (!r) return;
+  let url = await getSetting(WEBHOOK_KEY);
+  if (!url) return webhookForm(() => discordPost(id));
+  const payload = discordPayload(r), posted = r.data?.discord_posted_at;
+  modal(`Quartalsbericht ${qLabel(r.year, r.quarter)} in Discord posten`, `
+    ${posted ? `<p class="notice small">Schon gepostet am ${new Date(posted).toLocaleString('de-DE')}. Ein erneutes Posten erzeugt eine zweite Nachricht.</p>` : ''}
+    <p class="small muted">So erscheint die Nachricht im Channel:</p>${discordPreview(payload)}`, {
+    wide: true, submitLabel: posted ? 'Erneut posten' : 'Jetzt posten', onSubmit: async () => {
+      await sendToDiscord(url, payload);
+      await put('reports', { ...r, data: { ...r.data, discord_posted_at: new Date().toISOString() } });
+      toast('An Discord gesendet – schau kurz in den Channel.');
+    } });
+}
+
+/* ---------------------------------------------------------------------
    Verwaltung (Stammdaten)
    --------------------------------------------------------------------- */
 function viewAdmin() {
@@ -1312,6 +1475,9 @@ function viewAdmin() {
       <dl class="kv"><dt>Titel</dt><dd>${esc(g.title)}</dd><dt>Aktuell</dt><dd>${qLabel(g.year, g.quarter)}</dd></dl>
       <div class="actions"><button class="btn" data-action="edit-game">Titel / Datum ändern</button>
       <button class="btn danger" data-action="undo-quarter" ${db.reports.length ? '' : 'disabled'}>Letzten Abschluss rückgängig</button></div></section>
+    <section class="card"><h2>Discord</h2>
+      <p class="small">Quartalsberichte lassen sich in der Chronik mit einem Klick in euren Discord-Channel posten. Dafür braucht die Seite einen Webhook.</p>
+      <div class="actions"><button class="btn" data-action="discord-setup">Webhook eintragen / ändern</button><button class="btn ghost danger" data-action="discord-remove">Entfernen</button></div></section>
     <section class="card"><h2>Sicherung</h2>
       <p class="small">Exportiert alle Daten als Datei – oder spielt eine Sicherung wieder ein (z. B. vom Demo-Modus nach Supabase).</p>
       <div class="actions"><button class="btn" data-action="export">Exportieren</button><button class="btn" data-action="import">Importieren</button>
@@ -1627,6 +1793,9 @@ const actions = {
   'edit-service'(id) { serviceForm(db.services.find(x => x.id === id)); },
 
   'open-report'(id) { openReportId = id; render(); },
+  async 'discord-post'(id) { await discordPost(id); },
+  'discord-setup'() { webhookForm(); },
+  async 'discord-remove'() { if (!confirm('Discord-Verbindung entfernen?')) return; await setSetting(WEBHOOK_KEY, ''); toast('Discord-Verbindung entfernt.'); render(); },
   bfilter(id) { buildingFilter = id; render(); },
 
   'new-resource'() { resourceForm(null); },
@@ -2096,7 +2265,7 @@ async function init() {
       store = new SupabaseStore(CFG.supabaseUrl, CFG.supabaseAnonKey);
       session = (await store.sb.auth.getSession()).data.session;
       store.sb.auth.onAuthStateChange((_ev, s) => {
-        const changed = !!s !== !!session; session = s;
+        const changed = !!s !== !!session; session = s; privateSettings = null;
         if (changed) reload().catch(err => toast(err.message, true));
       });
     } else store = new LocalStore();

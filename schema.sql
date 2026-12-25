@@ -169,3 +169,17 @@ grant select on game, resources, worker_categories, buildings, characters, ledge
                 services, orders, journal, reports to anon, authenticated;
 grant insert, update, delete on game, resources, worker_categories, buildings, characters, ledger,
                 services, orders, journal, reports to authenticated;
+
+-- ---------------------------------------------------------------------
+--  Private Einstellungen (z. B. Discord-Webhook) – NUR für Angemeldete
+--  lesbar, damit niemand die Webhook-Adresse aus der Seite auslesen kann.
+-- ---------------------------------------------------------------------
+create table if not exists private_settings (
+  key    text primary key,
+  value  text not null default ''
+);
+alter table private_settings enable row level security;
+drop policy if exists "nur angemeldet" on private_settings;
+create policy "nur angemeldet" on private_settings for all to authenticated using (true) with check (true);
+revoke all on private_settings from anon;
+grant select, insert, update, delete on private_settings to authenticated;
