@@ -46,8 +46,8 @@ const FIXED = {
 /* Lydia – die Lehnsherrin */
 const LYDIA_TITLES = [
   'Cavalliera - Lehnsherrin von Kabash',
-  'Kampfschwester der Amazonen zu Kurkum',
   'Rechte Schwinge Borons',
+  'Kampfschwester der Amazonen zu Kurkum',
   'Trägerin des Vierten Zeichens',
   'Trägerin von Zorn der Nacht und Tanz des Windes',
   'Erneuerin von Bastrabuns Bann',
@@ -197,8 +197,18 @@ function seedData() {
 }
 
 /* ältere Datenstände auf das aktuelle Format bringen */
+/* Grundgüter: fehlen sie im Spielstand, werden sie mit Bestand 0 angezeigt
+   und beim nächsten Speichern in der Datenbank angelegt. */
+const BASE_RESOURCES = [
+  ['dukaten', 'Dukaten', 'D'], ['baumstaemme', 'Baumstämme', ''], ['bretter', 'Bretter', ''], ['brennholz', 'Brennholz', ''],
+  ['bruchstein', 'Bruchstein', ''], ['ziegel', 'Ziegelsteine', ''], ['nahrung', 'Nahrung', ''],
+];
 function normalize(d) {
   for (const t of TABLES) d[t] = d[t] || [];
+  BASE_RESOURCES.forEach(([key, name, unit], i) => {
+    if (!d.resources.some(r => r.key === key || String(r.name).toLowerCase() === name.toLowerCase()))
+      d.resources.push({ key, name, unit, amount: 0, sort: i + 1 });
+  });
   d.resources.forEach(r => r.amount = Number(r.amount));
   d.worker_categories.forEach(c => { c.wage = Number(c.wage); c.total = Number(c.total); });
   d.buildings.forEach(b => {
@@ -248,8 +258,13 @@ async function migrateResources() {
   const old = db.resources.find(r => r.key === 'holzstaemme' && r.name === 'Holzstämme');
   if (old) rows.push({ ...old, name: 'Baumstämme' });
   let sort = Math.max(0, ...db.resources.map(r => r.sort || 0));
-  for (const [key, name] of [['brennholz', 'Brennholz'], ['nahrung', 'Nahrung']])
-    if (!has(key, name)) rows.push({ key, name, unit: '', amount: 0, sort: ++sort });
+  void has; void sort;
+  // Grundgüter, die nur angezeigt, aber noch nicht gespeichert sind, jetzt anlegen
+  if (store.kind === 'supabase') {
+    const { data } = await store.sb.from('resources').select('key');
+    const saved = new Set((data || []).map(r => r.key));
+    for (const r of db.resources) if (!saved.has(r.key) && BASE_RESOURCES.some(([k]) => k === r.key)) rows.push(r);
+  }
   if (rows.length) await put('resources', rows);
   // ältere Spielstände: reine Einkäufe (nur Dukaten → ein Gut) als Einkauf je Stück führen
   for (const sv of db.services.filter(x => x.kind === 'dienst')) {
@@ -979,8 +994,13 @@ function personForm(c, kind = 'npc') {
     <label>Beschreibung</label><textarea name="description" rows="4" placeholder="Herkunft, Erscheinung, Wesen …">${esc(c.details?.description || '')}</textarea>` : ''}
     <label>Notizen</label><textarea name="notes" rows="3" placeholder="Kurzbeschreibung, Eigenheiten, wichtige Beziehungen …">${esc(c.notes || '')}</textarea>
     <div class="form-row"><div style="max-width:9rem"><label>Reihenfolge</label><input name="sort" type="number" value="${c.sort ?? 0}"></div></div>
-    ${isNew ? '' : `<p class="row"><button type="button" class="btn danger" data-del>${hero ? 'Held' : 'NPC'} löschen</button></p>`}`, {
-    onOpen: f => { wireImageField(f); f.querySelector('[data-del]')?.addEventListener('click', async () => {
+    ${isNew ? '' : `<p class="row">${c.builtin && db.characters.some(x => x.id === c.id) ? `<button type="button" class="btn ghost" data-reset title="Eigene Änderungen verwerfen und die im Code hinterlegte Fassung anzeigen">Auf eingebaute Fassung zurücksetzen</button>` : ''}<span class="spacer"></span><button type="button" class="btn danger" data-del>${hero ? 'Held' : 'NPC'} löschen</button></p>`}`, {
+    onOpen: f => { wireImageField(f);
+      f.querySelector('[data-reset]')?.addEventListener('click', async () => {
+        if (!confirm(`Eigene Änderungen an „${c.name}“ verwerfen? Danach gilt wieder die eingebaute Fassung (Titel, Beschreibung, Bild).`)) return;
+        await del('characters', c.id); $('#modal').close(); render(); toast('Eingebaute Fassung wiederhergestellt.');
+      });
+      f.querySelector('[data-del]')?.addEventListener('click', async () => {
       if (!confirm(`„${c.name}“ löschen?`)) return;
       if (c.builtin) await put('characters', { ...plainRow(c), details: { ...(c.details || {}), hidden: true } });   // eingebaute nur ausblenden
       else await del('characters', c.id);
