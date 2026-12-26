@@ -2,7 +2,8 @@
 
 Eine Website zur Verwaltung meines Lehens als rundenbasiertes Aufbauspiel. Eine Runde ist ein Quartal, das Spiel beginnt in **Q1 1020 BF**.
 
-- **Ressourcen**: Dukaten, Baumstämme, Bretter, Brennholz, Bruchstein, Ziegelsteine, Nahrung. Weitere lassen sich anlegen.
+- **Ressourcen**: Dukaten, Holzstämme, Balken, Bretter, Bruchstein, Ziegelsteine, Nahrung. Weitere lassen sich anlegen.
+  Der Holzfäller erntet Holzstämme; im Handel macht das Sägewerk daraus Bretter und die Zimmerei Balken. Gebäudekosten „H“ sind Balken.
 - **Einwohner** in sieben Bereichen, ebenfalls erweiterbar. Du ordnest sie gezielt einzelnen Gebäuden zu (Reiter Einwohner). Ein teilweise besetzter Betrieb produziert anteilig, also 8 von 10 Leuten ergeben 80 %. Ereignisse können Einwohner bringen oder kosten. Umschulen ist auch möglich.
 - **Gebäude** legst du direkt an: Name, Kategorie (Lager, Produktion, Prestige …) und Zustand (intakt, Ruine oder noch nicht gebaut). Für den intakten Zustand gibst du Arbeiter, Verbrauch und Ertrag an, für Ruinen und neue Gebäude außerdem Kosten und benötigte Arbeiter für Reparatur bzw. Bau. Eine Ruine kann schon nutzbar sein, z. B. als Lager, und auf Wunsch auch etwas liefern. Sie bleibt auch während der Reparatur in Gebrauch.
 - **Erträge pro Quartal anpassen**: Jedes Gebäude hat einen Standardertrag. Im Reiter Gebäude stehen alle Erträge des laufenden Quartals in einer Tabelle und lassen sich vor dem Quartalswechsel anpassen, etwa bei guter oder schlechter Ernte. Nach dem Abschluss gilt wieder der Standard.
@@ -98,5 +99,6 @@ Die Quartale folgen dem aventurischen Kalender: Q1 = Praios, Rondra, Efferd · Q
 2. `schema.sql` im Supabase SQL-Editor erneut ausführen. Das ist gefahrlos, es werden nur fehlende Spalten ergänzt. **Wichtig:** Ohne diesen Schritt schlägt das Speichern von Gebäuden fehl.
    `config.js` dabei nicht überschreiben, wenn dort schon deine Zugangsdaten stehen.
    Gebäude aus älteren Spielständen werden beim ersten Laden automatisch mit freien Einwohnern besetzt.
-   Brennholz und Nahrung werden in einem bestehenden Spielstand automatisch mit Bestand 0 ergänzt, und Holzstämme heißen dann Baumstämme.
+   Fehlende Grundgüter werden in einem bestehenden Spielstand automatisch mit Bestand 0 ergänzt. Die Holz-Umstellung
+   (Holzfäller → Holzstämme, neue Gebäudekarten) läuft beim ersten Login einmalig und wird in `private_settings` vermerkt.
 3. Gebäude mit mehreren Ausbaustufen aus älteren Versionen werden automatisch auf „Ruine / intakt“ umgestellt. Für die aktuellen Startwerte (400 D, 20 Baumstämme, 60 Bruchstein, 61 Einwohner) unter **Verwaltung → Auf Startdaten zurücksetzen** neu beginnen. Im Demo-Modus passiert das von selbst.

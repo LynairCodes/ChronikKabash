@@ -121,11 +121,39 @@ function seedNpcs() {
   ];
 }
 
+/* Gebäude aus den Discord-Karten (Dezember 2026). Werden bestehenden Spielständen einmalig hinzugefügt. */
+function seedBuildingsV2(RUIN, NEW) {
+  RUIN = RUIN || ((o = {}) => L('Ruine', { kind: 'ruine', usable: false, ...o }));
+  NEW = NEW || (() => L('Nicht gebaut', { kind: 'neu' }));
+  return [
+    B('Die alte Mühle', 'Produktion', 0, [RUIN(), L('Intakt', { cost: { dukaten: 15, baumstaemme: 4, bruchstein: 2 }, work: { handwerk: 8 } })],
+      { sort: 6, image: 'img/muehle.jpg',
+        description: 'Das Mühlrad ist beschädigt, Teile des Dachs sind eingestürzt und das Mahlwerk muss überholt werden. Das Gebäude steht noch und lässt sich mit überschaubarem Aufwand retten.',
+        requirements: 'Ein Müller muss gefunden oder zurückgewonnen werden.',
+        benefit: 'Verarbeitung von bis zu 10 Getreideeinheiten pro Quartal, sofern genügend Getreide angeliefert wird. Erleichtert die Versorgung der Bevölkerung und kann später Einnahmen durch Mahldienste bringen.' }),
+    B('Das alte Verwaltungsgebäude', 'Wichtige Infrastruktur', 0, [RUIN(), L('Intakt', { cost: { dukaten: 85, baumstaemme: 6, bruchstein: 4 }, work: { handwerk: 10 } })],
+      { sort: 7, image: 'img/verwaltungsgebaeude.jpg',
+        description: 'Das ehemals herrschaftlich genutzte Gebäude ist noch immer eine der wichtigsten baulichen Anlagen Kabashs. Das teilweise eingestürzte Dach, beschädigte Mauerabschnitte und verwahrloste Innenräume machen eine umfassende Restaurierung notwendig. Da die tragende Bausubstanz noch vorhanden ist, muss das Gebäude jedoch nicht vollständig neu errichtet werden.',
+        requirements: '',
+        benefit: 'Kein unmittelbarer Geldgewinn. Das Gebäude ermöglicht eine geordnete Verwaltung der Baronie und bietet Platz für Schriftverkehr, Vorratsverwaltung und spätere Verwaltungsstellen. Ein wichtiger Schritt vom notdürftig verwalteten Ort hin zu einem funktionierenden Herrschaftssitz.' }),
+    B('Der alte Wachposten', 'Infrastruktur und Sicherheit', 0, [RUIN(), L('Intakt', { cost: { dukaten: 40, baumstaemme: 8 }, work: { handwerk: 6 } })],
+      { sort: 8, image: 'img/wachposten.jpg',
+        description: 'Ein kleiner Wachturm an einer Zufahrt ist teilweise verfallen. Die Palisade ist lückenhaft, der Zugang ungesichert.',
+        requirements: 'Eine kleine Wachmannschaft.',
+        benefit: 'Kein direkter Geldgewinn. Kann die Sicherheit eines Wegabschnitts verbessern und später die Reaktion auf Überfälle erleichtern.' }),
+    B('Getreidespeicher', 'Grundbau', 0, [NEW(), L('Intakt', { cost: { dukaten: 110, baumstaemme: 10, bruchstein: 8 }, work: { handwerk: 8 } })],
+      { sort: 14, image: 'img/getreidespeicher.jpg',
+        description: 'Ein kleiner, aber geräumiger Speicherbau zur sicheren Einlagerung von bis zu 500 G Getreide. Das Gebäude verfügt über ein stabiles Tragwerk, einen geschützten Lagerbereich und ein steinernes Fundament. Es reduziert Verluste durch Feuchtigkeit und Schädlinge und schafft einen wichtigen Vorrat für die Versorgung der Stadt.',
+        requirements: '', benefit: '' }),
+  ];
+}
+
 function seedData() {
   const resources = [
     { key: 'dukaten', name: 'Dukaten', unit: 'D', amount: 400, sort: 1 },
-    { key: 'baumstaemme', name: 'Balken', unit: '', amount: 20, sort: 2 },
-    { key: 'bretter', name: 'Bretter', unit: '', amount: 0, sort: 3 },
+    { key: 'holzstaemme', name: 'Holzstämme', unit: '', amount: 0, sort: 2 },   // Ernte des Holzfällers
+    { key: 'baumstaemme', name: 'Balken', unit: '', amount: 20, sort: 3 },      // Bauholz (H); Schlüssel aus Kompatibilitätsgründen
+    { key: 'bretter', name: 'Bretter', unit: '', amount: 0, sort: 4 },
     { key: 'bruchstein', name: 'Bruchstein', unit: '', amount: 60, sort: 5 },
     { key: 'ziegel', name: 'Ziegelsteine', unit: '', amount: 0, sort: 6 },
     { key: 'nahrung', name: 'Nahrung', unit: '', amount: 0, sort: 7 },
@@ -146,10 +174,10 @@ function seedData() {
     B('Winterweizen', 'Felder & Tätigkeiten', 1, [NEW(), L('Intakt', { workers: { landwirtschaft: 25 } })],
       { sort: 1, staff: { landwirtschaft: 25 }, description: 'Felder mit Winterweizen.' }),
     B('Holzfäller', 'Produktion', 1, [NEW(), L('Intakt', { cost: { dukaten: 40, baumstaemme: 4 }, work: { handwerk: 4 },
-        workers: { wald: 4 }, upkeep: { dukaten: 12 }, production: { baumstaemme: 12 } })],
+        workers: { wald: 4 }, upkeep: { dukaten: 12 }, production: { holzstaemme: 12 } })],
       { sort: 2, staff: { wald: 4 }, image: 'img/holzfaeller.jpg',
         description: 'Der Holzfällerbetrieb versorgt die Baronie mit Bauholz und Brennholz. Er verarbeitet gefällte Bäume zu nutzbarem Material und stellt sicher, dass Bauprojekte und die Bevölkerung mit Holz versorgt werden.',
-        requirements: 'Noch festzulegen.', benefit: 'Produktion von 12 H pro Quartal.' }),
+        requirements: 'Noch festzulegen.', benefit: 'Produktion von 12 Holzstämmen pro Quartal. Sie können im Handel zu Balken oder Brettern verarbeitet werden.' }),
     B('Holztransport', 'Felder & Tätigkeiten', 1, [NEW(), L('Intakt', { workers: { transport: 2 } })], { sort: 3, staff: { transport: 2 } }),
     B('Wassermühle', 'Produktion', 1, [RUIN(), L('Intakt', { workers: { transport: 2 } })], { sort: 4, staff: { transport: 2 } }),
     B('Totengräber', 'Felder & Tätigkeiten', 1, [NEW(), L('Intakt', { workers: { hilfs: 3 } })], { sort: 5, staff: { hilfs: 3 }, notes: '*' }),
@@ -168,15 +196,17 @@ function seedData() {
         description: 'Ein künstlich angelegtes Rückhaltebecken sammelt Regen- und Oberflächenwasser und speichert es für trockene Perioden. Das Becken wird ausgehoben, die Böschungen werden verdichtet und mit einer Lehmschicht abgedichtet. Ein einfacher hölzerner Zulauf und ein regulierbarer Ablauf ermöglichen die Wasserentnahme und verhindern, dass das Becken bei starkem Regen unkontrolliert überläuft.',
         requirements: 'Geeigneter Standort mit natürlichem Wasserzulauf, ausreichend lehmiger Boden und eine Möglichkeit zur Ableitung überschüssigen Wassers.',
         benefit: 'Speichert einen Wasservorrat von ungefähr 200 m³. Das Wasser kann während trockener Sommermonate für die Aufbereitung des Lehms und die Ziegelherstellung genutzt werden. Das Rückhaltebecken ermöglicht dadurch einen verlässlicheren saisonalen Betrieb der Ziegelei.' }),
-    B('Wachturm mit Palisade', 'Grundbau', 0, [NEW(), L('Intakt', { cost: { dukaten: 65, baumstaemme: 14, bruchstein: 4 }, work: { handwerk: 12 } })],
+    B('Wachturm mit Palisade', 'Grundbau', 0, [NEW(), L('Intakt', { cost: { dukaten: 65, baumstaemme: 14 }, work: { handwerk: 12 } })],
       { sort: 13, image: 'img/wachturm-palisade.jpg',
         description: 'Eine eigenständige, frei platzierbare Befestigungsanlage aus einem hölzernen Wachturm und einer geschlossenen Palisade. Der erhöhte Wachstand ermöglicht die Beobachtung des Umlands. Innerhalb der Palisade finden eine kleine Wachmannschaft, Ausrüstung und Vorräte Schutz. Ein gesicherter Zugang ermöglicht kontrollierten Durchlass.',
         requirements: 'Geeigneter Bauplatz mit freier Sicht auf das zu überwachende Gebiet sowie eine verlässliche Wachmannschaft.',
         benefit: 'Sichert einen frei wählbaren Standort, verbessert die Übersicht über Wege und umliegendes Gelände und erschwert Überfälle auf den geschützten Bereich. Kann als vorgeschobener Wachposten, zur Sicherung von Produktionsstätten oder zum Schutz wichtiger Straßen und Übergänge dienen.' }),
+    ...seedBuildingsV2(RUIN, NEW),
   ];
   const S = (kind, provider, name, input, output, max, sort, description = '') => ({ id: uid(), kind, provider, name, description, input, output, max_per_quarter: max, active: true, sort });
   const services = [
-    S('dienst', 'Sägewerk', 'Balken zu Brettern schneiden', { dukaten: 1, baumstaemme: 1 }, { bretter: 1 }, null, 1, '1 D je Balken.'),
+    S('dienst', 'Sägewerk', 'Holzstämme zu Brettern schneiden', { dukaten: 1, holzstaemme: 1 }, { bretter: 1 }, null, 1, '1 D je Holzstamm.'),
+    S('dienst', 'Zimmerei', 'Holzstämme zu Balken behauen', { holzstaemme: 1 }, { baumstaemme: 1 }, null, 2, 'Ein Holzstamm ergibt einen Balken.'),
     S('verkauf', 'Sägewerk', 'Balken verkaufen', { baumstaemme: 1 }, { dukaten: 2 }, null, 11),
     S('verkauf', 'Bauherren im Umland', 'Bauholz verkaufen', { bretter: 1 }, { dukaten: 3.5 }, null, 12),
     S('einkauf', 'Holzhändler', 'Balken kaufen', { dukaten: 3 }, { baumstaemme: 1 }, 100, 2),
@@ -199,11 +229,12 @@ function seedData() {
 /* Grundgüter: fehlen sie im Spielstand, werden sie mit Bestand 0 angezeigt
    und beim nächsten Speichern in der Datenbank angelegt. */
 const BASE_RESOURCES = [
-  ['dukaten', 'Dukaten', 'D'], ['baumstaemme', 'Balken', ''], ['bretter', 'Bretter', ''],
+  ['dukaten', 'Dukaten', 'D'], ['holzstaemme', 'Holzstämme', ''], ['baumstaemme', 'Balken', ''], ['bretter', 'Bretter', ''],
   ['bruchstein', 'Bruchstein', ''], ['ziegel', 'Ziegelsteine', ''], ['nahrung', 'Nahrung', ''],
 ];
 /* Umbenennungen und gestrichene Güter (gelten auch für bestehende Spielstände) */
-const RENAMED_RESOURCES = { baumstaemme: ['Balken', ['Baumstämme', 'Holzstämme']], holzstaemme: ['Balken', ['Holzstämme']] };
+/* baumstaemme = Balken (Bauholz, „H“ auf den Gebäudekarten); holzstaemme = geerntete Stämme */
+const RENAMED_RESOURCES = { baumstaemme: ['Balken', ['Baumstämme', 'Holzstämme']] };
 const DROPPED_RESOURCES = ['brennholz'];
 const resourceUsed = (d, key) => d.buildings.some(b => (b.levels || []).some(l => ['cost', 'upkeep', 'production'].some(f => Number(l?.[f]?.[key]))) || Number(b.prod_override?.[key]))
   || d.services.some(sv => Number(sv.input?.[key]) || Number(sv.output?.[key]));
@@ -211,7 +242,7 @@ function normalize(d) {
   for (const t of TABLES) d[t] = d[t] || [];
   d.resources.forEach(r => { const rn = RENAMED_RESOURCES[r.key]; if (rn && rn[1].includes(r.name)) r.name = rn[0]; });
   d.resources = d.resources.filter(r => !(DROPPED_RESOURCES.includes(r.key) && !Number(r.amount) && !resourceUsed(d, r.key)));
-  d.services.forEach(sv => { sv.name = String(sv.name).replace(/^(Rohholz|Baumstämme|Holzstämme) (kaufen|verkaufen)$/, 'Balken $2').replace(/^Rohholz zu Bauholz schneiden$/, 'Balken zu Brettern schneiden'); });
+  d.services.forEach(sv => { sv.name = String(sv.name).replace(/^(Rohholz|Baumstämme) (kaufen|verkaufen)$/, 'Balken $2'); });
   BASE_RESOURCES.forEach(([key, name, unit], i) => {
     if (!d.resources.some(r => r.key === key || String(r.name).toLowerCase() === name.toLowerCase()))
       d.resources.push({ key, name, unit, amount: 0, sort: i + 1 });
@@ -247,11 +278,49 @@ function normalize(d) {
 const isEmptyObj = m => !m || !Object.keys(m).length;
 const mult = (m, f) => Object.fromEntries(Object.entries(m || {}).map(([k, v]) => [k, Number(v) * f]));
 
+/* Einmalige Umstellung (Dezember 2026): drei Holzsorten und neue Gebäudekarten.
+   Holzfäller erntet Holzstämme; Sägewerk/Zimmerei machen daraus Bretter bzw. Balken.
+   Der Merker liegt in private_settings, damit die Umstellung nur ein einziges Mal läuft
+   (gelöschte Gebäude kommen also nicht wieder). */
+const MIGRATION_KEY = 'migration_holz_v2';
+async function migrateWoodV2() {
+  let done = '';
+  try { done = await getSetting(MIGRATION_KEY); } catch { try { done = localStorage.getItem('kabash-' + MIGRATION_KEY) || ''; } catch {} }
+  if (done) return;
+  const swap = m => { if (m && Number(m.baumstaemme) && !Number(m.holzstaemme)) { m.holzstaemme = m.baumstaemme; delete m.baumstaemme; return true; } return false; };
+  // Holzfäller: Ertrag auf Holzstämme umstellen
+  for (const b of db.buildings.filter(b => /holzf[äa]ller/i.test(b.name))) {
+    const row = structuredClone(b);
+    const ch = row.levels.map(l => swap(l.production)).some(Boolean) | swap(row.prod_override);
+    if (ch) await put('buildings', row);
+  }
+  // Sägewerk: schneidet jetzt Holzstämme statt Balken
+  for (const sv of db.services.filter(sv => sv.kind === 'dienst' && Number(sv.input?.baumstaemme) && Number(sv.output?.bretter))) {
+    const row = structuredClone(sv); swap(row.input);
+    row.name = 'Holzstämme zu Brettern schneiden';
+    if (/je Balken/.test(row.description || '')) row.description = row.description.replace('je Balken', 'je Holzstamm');
+    await put('services', row);
+  }
+  if (!db.services.some(sv => Number(sv.input?.holzstaemme) && Number(sv.output?.baumstaemme))) {
+    const sort = Math.max(0, ...db.services.map(x => x.sort || 0)) + 1;
+    await put('services', { id: uid(), kind: 'dienst', provider: 'Zimmerei', name: 'Holzstämme zu Balken behauen', description: 'Ein Holzstamm ergibt einen Balken.',
+      input: { holzstaemme: 1 }, output: { baumstaemme: 1 }, max_per_quarter: null, active: true, sort });
+  }
+  // Wachturm mit Palisade: Kosten laut Karte (0 Bruchstein)
+  const wt = db.buildings.find(b => b.name === 'Wachturm mit Palisade' && Number(b.levels[1]?.cost?.bruchstein) === 4);
+  if (wt) { const row = structuredClone(wt); delete row.levels[1].cost.bruchstein; await put('buildings', row); }
+  // neue Gebäudekarten ergänzen
+  const fresh = seedBuildingsV2().filter(nb => !db.buildings.some(b => b.name.toLowerCase() === nb.name.toLowerCase()));
+  if (fresh.length) await put('buildings', fresh);
+  try { await setSetting(MIGRATION_KEY, new Date().toISOString()); } catch { try { localStorage.setItem('kabash-' + MIGRATION_KEY, '1'); } catch {} }
+}
+
 /* Güterliste an ältere Spielstände angleichen (nur ergänzen, nie löschen) */
 async function migrateResources() {
   // ältere Fassung von Lydia (Heldentaten als Liste) auf Titel umstellen
   const oldLydia = db.characters.find(c => /Lydia/.test(c.name) && /Seite der Amazonen/.test(c.details?.deeds?.[0]?.text || ''));
   if (oldLydia) await put('characters', { ...oldLydia, details: { ...oldLydia.details, titles: [...new Set([...LYDIA_TITLES, ...(oldLydia.details.titles || []).filter(t => !['Trägerin des 4. Zeichens'].includes(t))])], deeds: [] } });
+  await migrateWoodV2().catch(e => console.warn('Holz-Umstellung', e));
   // Einheiten bei Baumstämmen, Bruchstein und Ziegelsteinen entfernen (einmalig)
   try {
     if (!localStorage.getItem('kabash-units-v1')) {
